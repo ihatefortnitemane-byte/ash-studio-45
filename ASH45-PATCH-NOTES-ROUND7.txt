@@ -1,0 +1,36 @@
+ASH Studio 45 — Round 7, 2026-12-05 (MP3 nao foi tocado — continua Shine)
+======================================================================
+AO VIVO x EXPORTADO — AUDITORIA COMPLETA (a resposta honesta):
+- O ao vivo e a exportacao usam a MESMA funcao de render, o MESMO
+  ganho (tracks, master, sends, cadeia de FX do master, clamp +-1.0),
+  os MESMOS efeitos com todo calculo de tempo escalado pela taxa
+  ao vivo, o MESMO PDC (delay puro, sem ganho) e a MESMA automacao.
+  Teste novo native_live_export_level prova: mesmo projeto pelo
+  caminho ao vivo (float, 48 kHz) e pelo export (double, 44,1 kHz):
+  pico 0.525919 vs 0.52592, RMS 0.134676 vs 0.134688 — identico.
+  Medicao dos WAVs do Ricardo confirma: os dois exports tem pico
+  -2,37 dBFS e RMS -10,21 dBFS, identicos. NAO HA BUG DE VOLUME NO
+  MOTOR. O que sobra e volume de escuta (o player de fora mais alto
+  que a DAW — e grave/808 sofre mais quando esta mais baixo) e/ou
+  o projeto ter mudado desde o export das 23:35. Os 6 blocos perdidos
+  em 123.654 (0,005%) tambem nao explicam a diferenca.
+- POR QUE DOIS EXPORTS SAIAM DIFERENTES NAS AMOSTRAS: o snapshot
+  copiava o estado corrente dos efeitos da sessao ao vivo (fases
+  dos LFOs de Tremolo/Chorus/Flanger, envelope do Compressor,
+  estados de filtros). Corrigido com e.resetFx() no exportWav — o
+  export agora comeca sempre do estado limpo: dois exports do mesmo
+  projeto sem mudar nada agora sao IDENTICOS (teste novo
+  native_export_deterministic: antes diff max 0.120296, agora 0).
+- TRAVAS DO MOTOR (secundario): sync() e outros pontos que faziam
+  trabalho pesado segurando o mutex foram reestruturados (copia sob
+  a trava, trabalho lento fora dela). A espera do render continua
+  min(1 ms, 25% do bloco). A integracao lock-free completa do
+  RealtimeEngine.hpp continua sendo o fix definitivo p/ holds longos.
+- F9: a barra agora mostra "Audio: LOST n/m blocks | ..." com o
+  numero de perdidos NA FRENTE (cabia cortado antes) + uma janela
+  com a linha completa (lembra que cada F9 zera os contadores: toca
+  ~10 s e aperta F9 uma vez so).
+
+TESTES: 37/37 core (build.bat tests), incl. 2 novos.
+Build GUI Windows ainda nao validado aqui — rodar build.bat tests,
+depois build.bat no Windows.

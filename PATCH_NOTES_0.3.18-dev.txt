@@ -1,0 +1,61 @@
+ASH Studio 45 Native - 0.3.18-dev   (inclui tudo da 0.3.17; substitui aquele zip)
+
+POR QUE ESTA VERSAO EXISTE
+Depois da 0.3.17 voce relatou que so F10/F11 mudaram e que o resto continuava igual. (F10/F11 nao foram mexidos por mim:
+o .exe anterior era de um codigo mais antigo; ao recompilar entrou a correcao 0.3.16 que ja estava no seu src.)
+Entao a causa que eu tinha medido (snapshot de Undo segurando o bloqueio) nao era a principal no seu uso real.
+Em vez de chutar de novo, medi o custo de CADA efeito por bloco de audio. Resultado:
+
+ACHADO PRINCIPAL: o Pitch Correction estourava o tempo do bloco, sozinho, sem ninguem mexer em nada
+Todos os efeitos nativos custam ~1% do bloco (256 frames @48k = 5,33 ms), EXCETO o Pitch Correction:
+  ANTES : media 520 us | p99 2061 us | pior bloco 2094 us   (1 instancia; 4 tracks com Pitch Correction: ate 9,9 ms
+          num bloco de 5,33 ms = estouro garantido = corte de audio)
+  DEPOIS: media  46 us | p99   98 us | pior bloco  136 us
+Causa: a analise YIN inteira (~176 mil multiplicacoes, com divisoes de resto dentro do laco) rodava de uma vez em UMA
+amostra a cada 1024, criando um pico dentro de um unico bloco.
+
+O QUE MUDOU
+1. Engine.hpp - Pitch Correction: a analise agora tem custo CONSTANTE por amostra.
+   - Sinal mono reduzido para ~11 kHz (media de blocos de amostras, que tambem filtra aliasing) num anel espelhado,
+     de modo que o laco da diferenca YIN le memoria contigua (sem divisoes de resto) e o compilador consegue acelerar.
+   - A diferenca YIN e calculada alguns atrasos por amostra reduzida, espalhada por ~4 ms, em vez de tudo de uma vez.
+   - Mesma logica de escolha do vale, refinamento parabolico, escala/root, humanize, velocidade e correcao.
+   - Sem alocacao e sem bloqueio no callback. Funciona em qualquer sample rate (testado de 22,05 kHz a 192 kHz).
+   - O ESTADO da analise vive em Insert::aux (buffer de heap), que o snapshot de Undo tira da copia, como dl/dr.
+   PRECISAO (36 casos: 3 sample rates x 12 sinais, sintetizados): detectores identicos em sinais estaveis
+   (erro mediano 0,37 / 0,84 / 0,84 cents), nenhuma queda de deteccao, nenhum erro de oitava novo; com vibrato
+   a diferenca ficou entre +0,02 e +1,1 cent. O SOM da correcao em si (os "grains" de 10 ms) NAO foi alterado nesta
+   versao: continua o mesmo, inclusive os artefatos que voce descreveu. Melhorar isso e o proximo passo.
+2. Diagnostico F9 (novo): durante/depois de tocar, aperte F9. A barra de status mostra, desde o ultimo F9:
+     Audio: avg X ms | worst Y ms | budget Z ms | blocks over budget N of M | blocks lost waiting for the engine lock K
+   e o mesmo texto e gravado em  %APPDATA%\ASH Studio 45\audio-stats.txt  (os contadores zeram a cada F9).
+3. Tudo da 0.3.17 (snapshot de Undo sem segurar o bloqueio, audio copy-on-write, etc.) continua.
+
+COMO USAR O F9 PARA ACHAR A CAUSA NA SUA MAQUINA
+  1. Abra o projeto que trava, aperte Play e use normalmente por 30-60 s (mexa em knobs, Mute/Solo, piano roll).
+  2. Aperte F9 e leia a linha:
+     - "blocks over budget" > 0 e "lost waiting for the engine lock" = 0  -> o motor esta pesado/lento para o buffer
+       atual. Teste aumentar o buffer em Preferences (ex.: 512 ou 1024) e repita.
+     - "lost waiting for the engine lock" > 0                                 -> ainda ha trabalho pesado sob o bloqueio
+       na interface. Me mande o conteudo de audio-stats.txt e o que voce estava fazendo.
+     - os dois = 0 e ainda ouve cortes                                        -> o problema esta FORA do motor
+       (driver/ASIO/WASAPI, buffer pequeno demais no dispositivo, outro programa, energia).
+
+VALIDACAO
+- 25/25 testes do motor passam (g++ 14, asserts ligados). Novos: pitch_rates, render_stats (alem de cow_audio da 0.3.17).
+  Os novos tambem passam com AddressSanitizer, UBSan e ThreadSanitizer.
+- Main.cpp passa na checagem de sintaxe C++20 contra os headers do JUCE. NAO foi compilado/linkado nem executado aqui.
+- Os numeros de custo sao do ambiente de teste (Linux, -O2), nao da sua maquina: o que vale e a proporcao antes/depois.
+  O F9 mostra os valores reais da sua maquina.
+
+NAO RESOLVIDO / PROXIMOS PASSOS
+- O callback de audio ainda usa Engine::mutex (espera de 250 us). Fila de comandos sem bloqueio ainda nao foi ligada.
+- Qualidade do shifter do Pitch Correction (grain fixo de 10 ms, o que causa o wobble em vozes graves): proximo passo
+  proposto = grain sincronizado ao periodo detectado. Precisa do seu ouvido para validar.
+- Trabalho pesado ainda sob o bloqueio em: criar Pitch Shift ao mexer no knob de pitch da track, duplicar track,
+  abrir projeto, processar audio.
+
+COMO COMPILAR (Windows, em C:\ASH45-TESTE; extraia por cima, faca backup do src antes)
+  cd /d C:\ASH45-TESTE
+  build.bat tests      (esperado: 100% tests passed, 0 tests failed out of 25)
+  build.bat

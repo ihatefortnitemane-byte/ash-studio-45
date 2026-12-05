@@ -1,0 +1,22 @@
+ASH Studio 45 Native - 0.3.15-dev
+
+Corrections in this build
+
+1. F10 / Insert Effects
+- F10 is now registered on the Studio window's existing child-component tree, so the shortcut is handled even when focus is inside a control or the Piano Roll instead of only when the main Studio component owns focus.
+- The Piano Roll's local F10 handler was removed to avoid duplicate toggles; native/external plugin editor and Edison forwarding remain in place.
+
+2. Piano Roll ruler and transport
+- Clicking the measure ruler above the Piano Roll grid seeks the global transport to the corresponding local beat of the MIDI pattern's arrangement clip.
+- The Piano Roll playhead is now calculated relative to the first arrangement clip that references the open MIDI pattern, rather than from the global song origin.
+- Seeking preserves the current play/pause state: while playing, playback continues from the clicked measure; while paused, the new position is held until Play.
+- Pausing now stores the exact current transport position as the resume anchor. Play resumes there instead of jumping back to the beginning of the previous playback run. This applies to Playlist and Piano Roll because they share the same transport.
+
+3. Native Pitch Correction
+- Increased the dual-head overlap window from 10 ms to 32 ms to reduce rapid modulation/flutter artifacts that can make a corrected vocal sound chopped.
+- Added a regression check over 5 ms RMS windows to detect severe dropouts in the corrected signal, while preserving unity transparency and pitch detection/tuning checks.
+
+Validation
+- 20/20 dependency-free engine tests pass, including new transport pause/resume and pitch-correction dropout checks.
+- Main.cpp passes GCC C++20 syntax-only compilation against the bundled JUCE headers.
+- A full Linux GUI build and interactive Windows runtime test were not performed in this environment. The earlier environment limitation remains: X11 development headers (Xrandr.h) are missing for the Linux GUI build. Please run build.bat on Windows to validate the full app and F10 focus behavior on the target machine.

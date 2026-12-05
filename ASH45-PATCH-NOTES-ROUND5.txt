@@ -1,0 +1,24 @@
+ASH Studio 45 — Round 5, 2026-12-05 (MP3 nao foi tocado — continua Shine)
+======================================================================
+ANALISADOR DE SOM DE VOLTA, NO TOPO A DIREITA (Neon):
+- Duas barras verticais L/R no canto superior direito, ao lado do
+  slider master (substituem as 5 bolinhas): segmentos verde/amarelo/
+  vermelho + tracinho branco de peak-hold que desce devagar. Leem o
+  master ao vivo. As barras amarelas do rodape nao voltaram.
+
+F10 / FX F10 AGORA FECHA DE VERDADE — a causa real era de layout,
+nao de teclado (o Windows nao come o F10; Window/Studio/EffectWindow
+ja encaminhavam a tecla): o ramo Neon do resized() mostrava as linhas
+com vis=i<8, sem olhar showFX, e reservava sempre 310 px a direita.
+CORRIGIDO: rightW = showFX?310:0 (a timeline expande 310 px quando
+o painel fecha) e vis = showFX && i<10 p/ inserts, menus, Add/Remove
+e Wet/Dry. Apertar F10 some o painel POR COMPLETO e a timeline ocupa
+o espaco liberado.
+
+10 SLOTS DE PLUGIN (Neon): eram 8 porque o Neon fixava i<8. Agora
+mostra os 10 slots, com Add/Remove e Wet/Dry reposicionados abaixo
+do slot 10; cabe a 780 px e a 650 px de altura.
+
+TESTES: 34/34 core (build.bat tests).
+Build GUI Windows ainda nao validado aqui — rodar build.bat tests,
+depois build.bat no Windows.

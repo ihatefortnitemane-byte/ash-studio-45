@@ -1,0 +1,25 @@
+A$H Studio 45 - Stretch/Steps update
+
+Files:
+- src/Main.cpp
+- src/TimeStretch.hpp
+- tests/time_stretch.cpp
+
+Changes:
+1) Adds a Steps selector beside the metronome in the transport bar:
+   None, 1/4, 1/8, 1/16, 1/32, 1/64.
+   None leaves Stretch unsnapped. Other values snap the dragged clip endpoint
+   to the current project BPM grid.
+2) Fixes WSOLA final-window processing. The previous loop stopped when a full
+   analysis window no longer fit, which could leave the end of stretched audio
+   filled with zeros/silence. The final partial window is now processed.
+3) Adds a regression assertion that the final 5% of stretched audio contains
+   signal energy.
+
+Validation:
+- Standalone tests/time_stretch.cpp compiled with g++ C++20 and passed.
+- Full JUCE GUI build was not run here: CMake tried to fetch JUCE from GitHub,
+  but network DNS was unavailable in this environment.
+- Full VST instrument (VSTi) MIDI-to-audio hosting and the requested 100 distinct
+  native plugins are NOT included in this patch. Those require additional
+  instrument-host and DSP implementation; this patch does not pretend otherwise.

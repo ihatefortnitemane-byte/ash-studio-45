@@ -1,0 +1,15 @@
+ASH Studio 45 Native 0.3.14-dev - Validation Report
+
+Engine tests: 19 passed, 0 failed.
+
+Included checks:
+- Existing core, routing, workflow, recording, hosting, MIDI, PianoView, time-stretch, realtime, and individual native FX tests.
+- Sampler ADSR stage curve: attack, hold, decay, sustain, release.
+- Actual sampler rendering through the engine: attack/sustain/release amplitude.
+- Cut Self: choke at next strictly later note onset; simultaneous notes remain unchoked.
+- Native project save/load persistence for all sampler envelope values and Cut Self.
+
+Application source:
+- src/Main.cpp passed: g++ -std=c++20 -fsyntax-only with bundled JUCE headers.
+- Full GUI build unavailable in this Linux environment because X11 development header X11/extensions/Xrandr.h is missing.
+- The Windows application was not launched in this environment; F10, mouse interactions, and multi-track GUI behavior require user-side runtime verification.

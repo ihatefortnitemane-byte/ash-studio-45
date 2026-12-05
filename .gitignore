@@ -1,0 +1,12 @@
+build/
+core-build/
+tb/
+# JUCE is fetched by CMake (or keep a local checkout and pass -DJUCE_DIR=...)
+JUCE/
+_deps/
+*.bak
+*.recovery_copy
+*.tmp
+AppDir/
+.appimage-tools/
+*.AppImage

@@ -1,0 +1,15 @@
+ASH Studio 45 Native 0.3.15-dev - Validation Report
+
+Engine test suite: 20 passed, 0 failed.
+
+New regression coverage:
+- Pitch Correction: unity signal remains transparent; 450 Hz detection and tuning remain correct; 5 ms output windows are checked for severe dropouts/chopping.
+- Transport: pause freezes the exact current position; resume advances from that position; a subsequent pause preserves the new position.
+
+Existing checks:
+- Core, extended, selection, workflow, bus routing, expanded DSP, presets, variants, recording, hosting, instrument integration, insert reorder, realtime, PianoView, time-stretch, MIDI, individual native effects, and sampler ADSR/Cut Self persistence/rendering.
+
+Application source:
+- src/Main.cpp passed GCC C++20 syntax-only compilation with the bundled JUCE headers.
+- Full Linux GUI build not completed because X11 development header X11/extensions/Xrandr.h is unavailable in this environment.
+- Windows GUI runtime was not launched here. F10 focus handling, ruler seeking, and vocal playback still need final interactive verification on Windows with the target audio device.

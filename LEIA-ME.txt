@@ -1,0 +1,30 @@
+A$H Studio 45 Native - Pitch Correction Click/Transition Fix
+
+Arquivo alterado:
+  src/Engine.hpp
+
+Como aplicar:
+1. Faça uma cópia de segurança do projeto atual.
+2. Extraia este ZIP.
+3. Copie a pasta src/Engine.hpp incluída aqui para dentro da pasta src do seu projeto,
+   substituindo o arquivo existente.
+4. Recompile a DAW normalmente.
+
+O que mudou:
+- O Pitch Correction nativo da DAW usa seu próprio algoritmo de pitch/grain; ele não usa
+  SoundTouch. Portanto, a opção SOUNDTOUCH_PREVENT_CLICK_AT_RATE_CROSSOVER usada no VST
+  não é a correção adequada para este efeito nativo.
+- Removida a troca abrupta entre áudio dry e áudio corrigido quando a razão de pitch
+  cruza o limite próximo de 1.0.
+- A fase do mecanismo dual-head continua avançando continuamente.
+- Adicionado um crossfade dry/wet de 5 ms para suavizar entrada e saída do processamento.
+
+Validação realizada neste ambiente:
+- Compilados os testes de DSP/core com GCC (ASH_CORE_ONLY=ON).
+- 22/22 testes CTest passaram, incluindo pitch_artifacts e realtime.
+- Um teste adicional de transição de pitch não apresentou salto acima do passo normal
+  da senoide de teste.
+
+Limitação:
+- Não compilei a aplicação JUCE completa com MSVC no Windows nem testei áudio na DAW.
+  Faça backup e teste com uma vocal track antes de usar em projetos importantes.

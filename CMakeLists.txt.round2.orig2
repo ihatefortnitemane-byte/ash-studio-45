@@ -1,0 +1,75 @@
+cmake_minimum_required(VERSION 3.22)
+project(ASH45Native VERSION 0.3.16 LANGUAGES C CXX)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+option(ASH_CORE_ONLY "Build dependency-free DSP tests only" OFF)
+
+# ---- SoundTouch (motor de pitch do A$H Tune 45) ------------------------------
+# Biblioteca LGPL-2.1. Mantenha a licenca/avisos ao distribuir a DAW.
+include(FetchContent)
+if(POLICY CMP0135)
+  cmake_policy(SET CMP0135 NEW)
+endif()
+set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
+set(SOUNDSTRETCH OFF CACHE BOOL "" FORCE)
+set(SOUNDTOUCH_DLL OFF CACHE BOOL "" FORCE)
+set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+set(INTEGER_SAMPLES OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(SoundTouch
+  URL https://www.surina.net/soundtouch/soundtouch-2.3.2.tar.gz
+  URL_HASH MD5=058db201df6151e3cbd07dc8929885c4
+  DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+FetchContent_MakeAvailable(SoundTouch)
+target_compile_definitions(SoundTouch PUBLIC SOUNDTOUCH_FLOAT_SAMPLES SOUNDTOUCH_PREVENT_CLICK_AT_RATE_CROSSOVER)
+
+# ---- Engine tests (no JUCE needed) -------------------------------------------
+find_package(Threads REQUIRED)
+enable_testing()
+set(ASH45_TESTS core extended selection workflow bus_slots expanded presets variants
+    recording hosting instrument_integration pitch_artifacts insert_reorder realtime pianoview time_stretch midi fx_individual sampler_envelope transport_pause send_render realtime_queue cow_audio pitch_rates render_stats tune45_latency pdc project_format drum_rack export_midi rack_split piano_slide)
+foreach(name IN LISTS ASH45_TESTS)
+  add_executable(ash_${name}_test tests/${name}.cpp)
+  target_include_directories(ash_${name}_test PRIVATE src)
+  target_link_libraries(ash_${name}_test PRIVATE Threads::Threads SoundTouch)
+  # The regression tests intentionally rely on assert(), also in Release builds.
+  if(MSVC)
+    target_compile_options(ash_${name}_test PRIVATE /UNDEBUG)
+  else()
+    target_compile_options(ash_${name}_test PRIVATE -UNDEBUG)
+  endif()
+  add_test(NAME native_${name} COMMAND ash_${name}_test)
+endforeach()
+if(ASH_CORE_ONLY)
+  return()
+endif()
+
+# ---- JUCE ---------------------------------------------------------------------
+set(JUCE_DIR "" CACHE PATH "Path to JUCE source checkout")
+if(JUCE_DIR AND EXISTS "${JUCE_DIR}/CMakeLists.txt")
+  add_subdirectory("${JUCE_DIR}" JUCE)
+else()
+  include(FetchContent)
+  FetchContent_Declare(JUCE GIT_REPOSITORY https://github.com/juce-framework/JUCE.git GIT_TAG 8.0.10 GIT_SHALLOW TRUE)
+  FetchContent_MakeAvailable(JUCE)
+endif()
+
+# ---- Application --------------------------------------------------------------
+juce_add_gui_app(ASH45 PRODUCT_NAME "ASH Studio 45 Native" COMPANY_NAME "ASH Studio 45")
+target_sources(ASH45 PRIVATE src/Main.cpp)
+if(MSVC)
+  target_compile_options(ASH45 PRIVATE /utf-8)   # source files are UTF-8; avoids garbled text on Windows
+endif()
+target_compile_definitions(ASH45 PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_PLUGINHOST_VST3=1)
+if(UNIX AND NOT APPLE)
+  target_compile_definitions(ASH45 PRIVATE JUCE_JACK=1 JUCE_ALSA=1)
+endif()
+target_link_libraries(ASH45 PRIVATE SoundTouch juce::juce_audio_utils juce::juce_dsp
+    juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+
+# Optional legacy VST2 hosting (requires a legally obtained SDK).
+set(ASH_VST2_SDK "$ENV{ASH_VST2_SDK}" CACHE PATH "Optional legally obtained legacy VST2 SDK")
+if(ASH_VST2_SDK)
+  juce_set_vst2_sdk_path("${ASH_VST2_SDK}")
+  target_link_libraries(ASH45 PRIVATE juce_vst2_sdk)
+  target_compile_definitions(ASH45 PRIVATE JUCE_PLUGINHOST_VST=1)
+endif()

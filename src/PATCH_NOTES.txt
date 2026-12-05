@@ -1,0 +1,21 @@
+A$H Studio 45 - editing / drag-drop patch
+
+Included source files:
+- Main.cpp
+- Engine.hpp
+- Project.hpp
+- PianoView.hpp
+
+Changes in this update:
+- Studio accepts supported audio files dragged from Windows Explorer.
+- Dropping onto the arrangement chooses the timeline time and audio track row.
+- Multiple dropped files are imported in sequence, placed one after another.
+- MIDI note edge hit-testing now chooses the nearest edge, with a wider resize handle.
+- Playlist clip edges use the existing pitch-preserving time-stretch path, so dragging either end changes clip length rather than extending with silent padding.
+- Piano Roll shows a horizontal-resize cursor when hovering a note edge.
+
+Important:
+- This is source code, not a compiled executable.
+- The full JUCE/CMake project was not included in the uploaded source files, so this patch could not be compiled in this environment.
+- Run the user's normal CMake build and send the full compiler output if anything fails.
+- Quick Sampler / Simpler-style sample instruments are not implemented in this patch. They require adding sample data to MIDI instruments, note-triggered sample playback in Engine audio rendering, and versioned project serialization. That should be the next dedicated feature stage.

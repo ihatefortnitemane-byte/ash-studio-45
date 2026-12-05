@@ -1,0 +1,18 @@
+A$H STUDIO 45 - PRÓXIMA ENTREGA 02 (PATCH DE EDISON)
+
+ALTERAÇÕES DE CÓDIGO
+- O menu de contexto do clip agora habilita "Open A$H Edison" quando o clip selecionado é de áudio, sem depender do conjunto de seleção múltipla.
+- A abertura do Edison agora informa o motivo quando a seleção não é um clip de áudio válido.
+- Clips mono e clips com o canal esquerdo vazio passam a ser normalizados para dois canais antes de abrir o editor.
+- A janela anterior do Edison é fechada antes de criar outra; a nova janela recebe foco e informa no status quando a rotina de abertura foi chamada.
+
+IMPORTANTE
+- Esta é uma correção direcionada ao fluxo de abertura do Edison. O build JUCE/Windows e o comportamento visual ainda precisam ser testados no computador Windows do usuário; não declarar como resolvido antes desse teste.
+- A correção de engasgos no callback de áudio ainda não está implementada. O render ainda compartilha Engine::mutex com a interface.
+- A biblioteca de Drum Kits com pads, múltiplos samples, mapeamento MIDI e presets ainda não foi implementada.
+- Os 20-25 novos efeitos nativos distintos ainda não foram implementados.
+
+BUILD WINDOWS (preservar o diretório C:\ASH45-TESTE)
+cd /d C:\ASH45-TESTE
+cmake --build build --config Release --target ASH45 --parallel 2
+start "" "C:\ASH45-TESTE\build\ASH45_artefacts\Release\ASH Studio 45 Native.exe"

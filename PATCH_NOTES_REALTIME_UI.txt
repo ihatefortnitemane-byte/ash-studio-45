@@ -1,0 +1,13 @@
+A$H STUDIO 45 — PATCH 0.3.12-dev
+
+- Piano Roll/Channel Rack painting now copies the active MIDI pattern and playhead using Engine::copyMidiPattern().
+- The engine mutex is released before any grid/note/velocity drawing. This prevents the paint routine from holding the callback's shared mutex for a full GUI frame.
+- Added a realtime regression test for snapshot correctness and mutex release.
+
+VALIDATION
+- Core build passed.
+- 16/16 CTest tests passed.
+- Full JUCE GUI build not verified: this Linux environment lacks X11/extensions/Xrandr.h.
+
+LIMITATION
+- The audio callback still shares Engine::mutex and retains its bounded 250 microsecond wait. This patch reduces Piano Roll contention but is not the final lock-free audio architecture.

@@ -1,0 +1,108 @@
+# Build + Release automatico do ASH Studio 45.
+# Dispara ao criar uma tag v* (ex.: git tag v0.3.17 && git push origin v0.3.17)
+# ou manualmente (Actions -> Build ASH Studio 45 -> Run workflow).
+# Gera 3 artefatos e publica na Release da tag:
+#   Windows x64 .......... ZIP com o .exe (Visual C++ Redistributable NAO necessario:
+#                          o build usa runtime estatico /MT — ver CMakeLists.txt)
+#   Linux x86_64 ......... AppImage (compilado no ubuntu-22.04, glibc 2.35, para
+#                          rodar no maior numero de distros: Ubuntu, Debian, Fedora,
+#                          Arch/CachyOS, etc.)
+#   macOS universal ...... .dmg com o .app (Intel High Sierra 10.13+ e Apple Silicon M1+,
+#                          um unico binario universal)
+# OBS: o runner macos-14 e Apple Silicon; o slice x86_64 e cross-compilado pelo Xcode,
+#      nao precisa de dois jobs. Se o Xcode do runner um dia recusar o deployment
+#      target 10.13, suba CMAKE_OSX_DEPLOYMENT_TARGET para 10.15 no CMakeLists.txt.
+name: Build ASH Studio 45
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    name: Windows x64
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Testes do motor
+        shell: cmd
+        run: build.bat tests
+      - name: Build do app
+        shell: cmd
+        run: build.bat
+      - name: Empacotar (ZIP)
+        shell: pwsh
+        run: |
+          cmake --build build --config Release --target package
+          Get-ChildItem build/*.zip | Rename-Item -NewName "ASH-Studio-45-Native-${{ github.ref_name }}-windows-x64.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          path: build/ASH-Studio-45-Native-${{ github.ref_name }}-windows-x64.zip
+
+  linux:
+    name: Linux AppImage
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependencias JUCE
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libjack-jackd2-dev ladspa-sdk \
+            libcurl4-openssl-dev libfreetype6-dev libfontconfig1-dev \
+            libx11-dev libxcomposite-dev libxcursor-dev libxext-dev \
+            libxinerama-dev libxrandr-dev libxrender-dev libxkbcommon-dev \
+            libgl1-mesa-dev libglu1-mesa-dev
+      - name: Build do app + testes do motor
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DJUCE_DIR="$PWD/JUCE"
+          cmake --build build --parallel 2
+          ctest --test-dir build --output-on-failure
+      - name: AppImage
+        run: ./tools/make-appimage.sh "ASH-Studio-45-Native-${{ github.ref_name }}-linux-x86_64.AppImage"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-x86_64
+          path: "ASH-Studio-45-Native-${{ github.ref_name }}-linux-x86_64.AppImage"
+
+  macos:
+    name: macOS universal (Intel + Apple Silicon)
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build do app + testes do motor
+        run: |
+          cmake -S . -B build -G Xcode \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=10.13 \
+            -DCMAKE_OSX_ARCHITECTURES="x86_64;arm64" \
+            -DJUCE_DIR="$PWD/JUCE"
+          cmake --build build --config Release --parallel 2
+          ctest --test-dir build -C Release --output-on-failure
+      - name: Empacotar (.dmg)
+        run: |
+          cmake --build build --config Release --target package
+          mv build/*.dmg "ASH-Studio-45-Native-${{ github.ref_name }}-macos-universal.dmg"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-universal
+          path: "ASH-Studio-45-Native-${{ github.ref_name }}-macos-universal.dmg"
+
+  release:
+    name: Publicar Release
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [windows, linux, macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*
+          generate_release_notes: true

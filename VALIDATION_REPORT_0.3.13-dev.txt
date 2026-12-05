@@ -1,0 +1,61 @@
+A$H Studio 45 Native — Validation report 0.3.13-dev
+
+Dependency-free test suite
+--------------------------
+CTest result: 18/18 passed.
+
+Individual native DSP effects
+-----------------------------
+31/31 passed. Each effect was exercised against a stereo sine-wave test signal.
+Assertions per effect: finite output, bounded output, non-silent output, and
+measurable difference from the dry signal.
+
+Compressor
+SoftClipper
+Limiter
+Saturation
+EQ
+Echo
+Gate
+Reverb
+Chorus
+DeEsser
+StereoWidth
+Tremolo
+AutoPan
+Bitcrusher
+Cassette
+BassEnhancer
+VocalEnhancer
+TiltEQ
+OptoCompressor
+FETCompressor
+VCACompressor
+Multiband
+PitchCorrection
+PlateReverb
+HallReverb
+PingPong
+TapeDelay
+Flanger
+TubeDrive
+ConsoleEQ
+PitchShift
+
+MIDI pattern persistence
+------------------------
+Passed round-trip for a 16-bar pattern and the 16,384-step maximum pattern.
+The new ASH45N12 project format stores extended lengths. Legacy project
+versions remain readable with their prior 64-step maximum.
+
+Drum Kit Library
+----------------
+The Drums library menu can import .zip/.ashkit archives to the user's
+application-data folder and open that folder for manual organization.
+No pads, sample loading, or sample editing were added.
+
+GUI build caveat
+----------------
+The JUCE GUI target could not be compiled in this Linux environment because
+X11/extensions/Xrandr.h and other desktop development dependencies are absent.
+A Windows/MSVC GUI build and in-application smoke test are still required.

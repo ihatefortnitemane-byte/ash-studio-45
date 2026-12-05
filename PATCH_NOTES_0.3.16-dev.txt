@@ -1,0 +1,30 @@
+ASH Studio 45 Native - 0.3.16-dev
+
+Corrections in this recovery build
+
+1. Global keyboard shortcuts
+- F10 and F11 are handled by the main Studio component and the top-level application window.
+- F10/F11 forwarding was added to native insert editor windows, external plugin editor windows, instrument editor windows, and Edison.
+- F10 opens/closes the Insert Effects panel; F11 toggles fullscreen. Escape exits fullscreen.
+
+2. Piano Roll editing
+- Ctrl+V now places the copied note group at the current transport/playhead beat relative to the MIDI pattern's arrangement clip, rather than at the last mouse click in the grid.
+- The playhead beat is not quantized during paste, so the pasted group starts at the actual transport position.
+- Notes can be moved by dragging their body with the left mouse button. The right edge remains the resize handle. Multi-selected notes move together and retain relative timing/pitch.
+
+3. Transport
+- Resume while loop mode is active now preserves a paused position that is already inside the loop range instead of jumping to loopStart.
+- Existing pause/resume position regression test expanded to cover loop playback.
+
+4. Native Pitch Correction
+- Reverted the grain window from 32 ms back to the previous 10 ms implementation; the 32 ms change in 0.3.15 was reported to make the vocal sound worse.
+- Pitch analysis cadence reduced from every 256 samples to every 1024 samples to lower real-time CPU pressure. This trades a little tracking responsiveness for a lighter audio callback.
+
+5. Sends
+- Added a direct audio-render regression test confirming that a track's send reaches a bus and is summed with the dry/master path.
+- Existing bus-slot tests also validate routing, summing, send levels and project persistence.
+
+Validation
+- 21/21 dependency-free engine tests passed, including send rendering, bus routing, pitch correction artifact checks, sampler regression and transport pause/resume.
+- Main.cpp passed GCC C++20 syntax-only compilation with the bundled JUCE headers.
+- Full GUI build and Windows runtime were not available in this environment. Keyboard focus behavior, note dragging, and audible plugin/send behavior still require an interactive Windows test with the target audio device.

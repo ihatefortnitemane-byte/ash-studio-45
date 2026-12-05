@@ -1,0 +1,15 @@
+A$H STUDIO 45 - VST INSTRUMENT HOST FOUNDATION
+
+This update adds an instrument-specific host foundation to src/ExternalHost.hpp:
+- instrumentCatalogue(): reads verified instrument descriptions from the existing scan catalog, separate from effect catalogue().
+- InstrumentProcessor: owns an AudioPluginInstance, prepares/releases it, exposes parameter access and plugin editor, serializes/restores plugin state, and renders stereo audio from beat-based ash::MidiPattern notes.
+- createInstrument(): instantiates an instrument plugin and validates its output bus.
+
+IMPORTANT LIMITATION:
+This is the VSTi hosting/rendering foundation only. It is not yet connected to the Studio track playback callback, track instrument assignment UI, or native project serialization. Do not treat VSTi playback in the DAW UI as complete yet. Those integration stages require changes to the engine's real-time mixer, Track persistence/versioning, and UI lifecycle.
+
+Build compatibility remains unchanged: CMake target ASH45, Windows Release, and the user's existing build commands.
+
+Validation in this environment:
+- All 15 dependency-free engine tests passed (ASH_CORE_ONLY=ON).
+- Full JUCE GUI configuration could not complete on this Linux environment because X11/extensions/Xrandr.h is unavailable. The Windows GUI build has not been verified here.

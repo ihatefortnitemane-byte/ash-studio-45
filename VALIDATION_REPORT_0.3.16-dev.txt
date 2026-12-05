@@ -1,0 +1,18 @@
+ASH Studio 45 Native 0.3.16-dev - Validation Report
+
+Engine test suite: 21 passed, 0 failed.
+
+New/updated regression coverage:
+- Send render: dry/master output plus send-to-bus summing in the actual Engine render path.
+- Transport: exact pause position, resume continuation, repeated pause, and pause/resume while loop playback is active.
+- Pitch correction artifact checks remain passing after reverting the grain window to 10 ms and reducing pitch-analysis frequency.
+
+Existing coverage includes core engine, extended DSP, selection, workflow, bus routing/slots, presets, variants, recording, VST hosting/instrument integration, pitch artifacts, insert reorder, realtime, PianoView, time-stretch, MIDI, individual native effects, sampler ADSR/Cut Self and project persistence.
+
+Application source:
+- src/Main.cpp passed GCC C++20 syntax-only compilation using bundled JUCE headers.
+- Full Linux GUI build was not completed because the environment lacks X11 development headers (X11/extensions/Xrandr.h).
+- Windows GUI runtime was not launched. F10/F11 focus routing, Piano Roll note dragging/paste positioning, and audible sends/pitch correction must still be tested interactively on Windows.
+
+Important limitation:
+- Engine send routing passed direct render regression tests. This does not substitute for verifying a user's actual project routing and mixer UI on Windows.

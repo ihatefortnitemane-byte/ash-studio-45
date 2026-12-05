@@ -1,0 +1,34 @@
+ASH Studio 45 — Round 6, 2026-12-05 (MP3 nao foi tocado — continua Shine)
+======================================================================
+"NONE" DE VOLTA (Neon, rodape):
+- O seletor de snap (None, 1/4, 1/8, 1/16, 1/32, 1/64) voltou p/
+  o rodape, logo depois do botao Metro. "None" continua a 1a opcao
+  (sem snap). Com "Steps" ao lado se a janela tiver >=1400 px de
+  largura; so o combo entre 1320-1400 px; abaixo de 1320 px some
+  (nao cabe antes do knob master). Sair do Neon p/ outro tema nao
+  esconde mais o seletor.
+- A caixinha de assinatura mostrava "..." em vez de "1/4": o Neon
+  reservava 30 px p/ a seta e usava fonte 15 pt num box de 52 px.
+  Corrigido (22 px p/ a seta, fonte 11 pt em combos pequenos) — a
+  assinatura e o "None" agora aparecem inteiros.
+
+SOM AO VIVO x EXPORTADO — BUG REAL ENCONTRADO E CORRIGIDO:
+- Nao era regressao: o codigo de som era identico entre o build que
+  exportou o yeeel.wav e o atual. O culpado era o render ao vivo:
+  Engine::render esperava so 250 us pelo Engine::mutex; o sync() da
+  interface segura o mutex por 250 us-1 ms rotineiramente, entao o
+  callback perdia blocos inteiros como silencio (~10,7 ms a 48 kHz).
+  No export offline nao ha disputa, zero blocos perdidos — por isso
+  o 808 batia bem mais no WAV. A espera agora e min(1 ms, 25% do
+  orcamento do bloco). Novo teste native_live_lock_miss.
+- O slider master do topo era SO VISUAL (arrastar nao fazia nada).
+  Agora controla o ganho master de verdade e sincroniza o knob de
+  baixo (e vice-versa). O ganho continua aplicado uma so vez.
+- Taxa de amostragem verificada: sem bug (EQ e pitch por taxa, o
+  sampler usa a taxa do proprio sample).
+- O fix definitivo p/ holds longos de UI continua sendo a integracao
+  lock-free do RealtimeEngine.hpp — fora do escopo deste round.
+
+TESTES: 35/35 core (build.bat tests), incl. o novo native_live_lock_miss.
+Build GUI Windows ainda nao validado aqui — rodar build.bat tests,
+depois build.bat no Windows.

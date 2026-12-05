@@ -1,0 +1,110 @@
+A$H Tune 45 NATIVO na A$H Studio 45
+===================================
+O motor do seu plugin (YIN + SoundTouch) agora roda DENTRO da DAW, no insert
+"ASH VocalTune" (FX::PitchCorrection, enum 23 - projetos antigos continuam abrindo).
+
+Arquivos (copie por cima do projeto, mantendo as pastas):
+  src/AshTune45.hpp   NOVO  - motor de pitch (sem JUCE)
+  src/Engine.hpp            - insert usa o novo motor; prepareTune()
+  src/Project.hpp           - garante o motor ao preparar buffers
+  src/Main.cpp              - 1 linha: prepara o motor com a taxa real do dispositivo
+  CMakeLists.txt            - baixa SoundTouch 2.3.2 (como no plugin) e liga no app e nos testes
+  tests/pitch_artifacts.cpp - atualizado (efeito agora tem latencia)
+  tests/tune45_latency.cpp  - NOVO
+
+Botoes (mesmos 5 de antes, formato de projeto inalterado):
+  Correction = Amount | Response = velocidade (ms) | Root = Key
+  Scale = 0 Chromatic / 1 Major / 2 Minor | Humanize = zona morta (ate 25 cents)
+Voice Type = Auto e Wet = 100% (fixos nesta versao).
+
+Build (Windows): cmake -S . -B build -A x64 ; cmake --build build --config Release --target ASH45
+
+LIMITES / O QUE NAO FOI VALIDADO
+- Main.cpp/GUI JUCE NAO foi compilado aqui. Motor e testes foram compilados com g++ (Linux).
+- LATENCIA ~93 ms (4095 amostras a 44,1 kHz). A DAW ainda nao tem compensacao de
+  latencia (PDC): a faixa com o efeito sai ~93 ms atrasada em relacao as outras.
+- Testes cow_audio e pitch_rates ja NAO compilavam no zip original (esperam um tipo AudioData
+  que o Engine.hpp do zip nao tem). Nao foram alterados.
+- SoundTouch e LGPL-2.1: mantenha licenca/avisos ao distribuir.
+
+ATUALIZACAO 2: modo robotico + Voice Type
+- 6o botao "Voice" (Auto, Low Male, Baritone, Tenor, Countertenor, Alto, Mezzo-Soprano, Soprano).
+  Guardado em bands[0].gain do insert: formato de projeto inalterado; projetos antigos = Auto.
+- Response <= 3 ms trava instantaneamente na nota; <= 12 ms analisa o pitch a cada 4 ms.
+- Novo preset "Robotic (T-Pain style)" (Correction 100, Response 1, Humanize 0).
+- Para o efeito mais forte: Correction 100, Response 1 ms (MINIMO), Humanize 0 (zero).
+  Atencao: Response e Humanize no maximo deixam o efeito mais suave, nao mais forte.
+
+ATUALIZACAO 3: travadas com varias vozes / ao segurar mouse em botoes
+- CAUSA: cada clique em mute/solo/botao tirava um snapshot de undo que COPIAVA todo o audio dos clipes
+  com o mutex do motor travado (centenas de MB com ~7 vozes) -> o audio perdia blocos.
+- CORRECAO: clip.l / clip.r agora sao AudioData (copy-on-write, definido em Engine.hpp). Copiar o clipe
+  so copia um ponteiro; as amostras so sao duplicadas quando o clipe e EDITADO (use .mut() para escrever).
+  Isso restaura o que tests/cow_audio.cpp ja esperava (o Engine.hpp do zip tinha perdido o AudioData).
+- Main.cpp: 5 pontos de escrita em amostras trocados por .mut() (normalizar, fade, reverter, gerar metronomo).
+- AshTune45: analise do pitch a ~24 kHz (~4x menos CPU) e instancias escalonadas (nao analisam no mesmo bloco).
+- Testes: 27/27 passam (inclusive cow_audio e pitch_rates, que antes nao compilavam).
+
+ATUALIZACAO 4: transporte, mover clipes, apagar varias faixas, PDC, otimizacoes
+- Space = Play/Stop: PARAR volta o cursor para onde voce clicou. Shift+Space = pausa/continua no lugar.
+- Arrastar um clipe para cima/baixo move para outra faixa (so faixas compativeis: audio<->audio, MIDI<->instrumento).
+- Delete com varias faixas selecionadas (Ctrl/Shift+clique nos cabecalhos) apaga todas de uma vez (um Ctrl+Z desfaz tudo).
+- PDC: faixas com A$H Tune 45 (latencia ~93 ms) agora sao compensadas; as demais faixas recebem o mesmo atraso.
+  Todo o conjunto toca ~93 ms depois do cursor (normal em DAWs). Mute/solo nao mudam o alinhamento.
+  Durante gravacao/monitoracao o PDC fica desligado (o monitor ao vivo continua com a latencia do efeito).
+- Otimizacoes: FTZ/DAZ no audio (sem picos de CPU com denormais); rebuildWaves() nao trava mais o motor
+  (varredura fora do lock + cache de picos); leitura de clipes em bloco; autotune pula a deteccao em silencio.
+
+ATUALIZACAO 5: Save As, presets de faixa, duplo clique, projetos menores
+- File > "Save project as..." (Ctrl+Shift+S).
+- File > "Save track preset..." salva a cadeia de efeitos/plugins (com o estado de cada um), volume, pan e cor da
+  faixa SELECIONADA (sem os clipes) em Documentos\A$H Studio 45\Track Presets\*.ashpreset.
+  "Load preset into selected track..." aplica na faixa selecionada; "New track from preset..." cria uma faixa nova.
+- Duplo clique numa faixa (playlist ou mixer) com varias selecionadas: deseleciona as outras.
+- Formato de projeto v14 (ASH45N14): audio em float32 (antes double) e SEM duplicatas (clipes copiados, mono salvo como
+  estereo e o mesmo arquivo importado duas vezes ocupam o espaco de um). Projetos antigos (v1-v13) continuam abrindo.
+- O erro "Project audio exceeds memory budget" NAO era falta de disco: o limite era fixo (120 M amostras). Agora o limite e
+  ~45% da RAM do PC (entre 150 M e 2 G amostras).
+
+ATUALIZACAO 6: latencia de gravacao, mute/solo multiplo, Save As, projetos menores, tema Modern
+- Gravacao: o take e recuado automaticamente pela latencia de ENTRADA + SAIDA do dispositivo (antes ficava atrasado).
+  Preferences > "Record offset (fine tune)" ajusta mais (positivo = take mais cedo). "Lowest latency" escolhe
+  ASIO / WASAPI exclusivo / baixa latencia (o que existir) e o menor buffer >= 64 amostras. Mostra a latencia atual.
+- Mute/Solo: se a faixa clicada esta entre varias selecionadas (Ctrl/Shift), o mesmo estado vale para todas.
+- Salvar: usa caminhos UTF-8 (acentos), tenta renomear o temporario por ~5 s (antivirus/OneDrive seguram o arquivo)
+  e, se falhar, copia por cima. Nao fica mais um arquivo .tmp.
+- Projetos: audio comprimido em FLAC 24 bits SEM PERDA (para audio de 16/24 bits o resultado e identico; salvar/abrir
+  varias vezes nao acumula erro). Audio acima de 0 dBFS cai no float32. Arquivos novos so abrem na DAW (A$H Studio 45).
+- Tema "GarageBand Modern" + cor de destaque (Preferences). Os temas Default/Dark/Light nao mudaram.
+
+ATUALIZACAO 7: novo projeto, loop, exportar o loop, tema GarageBand Modern de verdade, autotune mais leve
+- File > New project (Ctrl+N).
+- Loop: o loop ja existia (duplo clique na regua e arraste). Agora: tecla L liga/desliga, View > Loop on/off, e o botao de ciclo
+  no topo (tema Modern). Exportar so o trecho do loop: File > "Export loop region only..." ou Export audio > "Loop region only".
+- CORRECAO na exportacao: o PDC (compensacao de latencia do autotune) atrasava o audio exportado (silencio no inicio e fim cortado).
+  Agora a exportacao descarta o atraso inicial e renderiza o final.
+- Tema "GarageBand Modern" refeito: barra superior cinza com transporte em icones (play verde, gravar vermelho, parar, loop) e LCD
+  (compasso.tempo, TEMPO, formula de compasso), cabecalhos de faixa cinza, regioes com faixa de titulo clara, botoes achatados,
+  knobs pretos serrilhados com marcador branco, sliders com trilho verde, sem moldura de madeira nem metal escovado.
+  Os temas Default/Dark/Light nao mudaram (conferido pixel a pixel no tema Default).
+- Autotune em modo robotico (Response <= 12 ms): analise de afinacao a 16 kHz a cada 6 ms. 7 vozes: ~36% -> ~14% de um nucleo.
+
+ATUALIZACAO 8: Rack de verdade, gravacao MIDI, BPM decimal, botao Library, tema "Modern Look"
+- BPM: digite qualquer valor com ate 3 casas (ex.: 120.754) na caixa do andamento; o LCD e o titulo mostram os decimais.
+- L volta a esconder/mostrar a Library; o loop passou para a tecla C. Novo botao "Hide/Show Library" no rodape (antes do medidor).
+- Tema renomeado para "Modern Look".
+- RACK (aba Rack): agora toca de verdade e aparece na playlist.
+  * Cada canal tem um sample (clique no canal sem sample, clique direito > Load sample, ou ARRASTE arquivos de audio do
+    Explorer para o Rack: cada arquivo vira um canal). Clique no nome do canal = ouvir. LED verde = mudo. Roda do mouse sobre o
+    canal = ganho. Menu (clique direito): carregar, renomear, ganho, pan, mudo, limpar passos, apagar canal.
+  * Sem limite de 16 passos: use "+ Bar" / "- Bar" e a roda do mouse para rolar (ate 16384 passos, como o piano roll).
+  * Os passos sao as NOTAS do padrao: o piano roll edita as mesmas notas (cada canal tem um pitch: kick 36, snare 38, hat 42, hat
+    aberto 46...; o piano roll mostra o nome do canal na linha). Projetos antigos: os passos antigos viram notas ao abrir.
+  * Ao editar o Rack, o padrao aparece sozinho na playlist, na faixa "Drum Rack" (duplo clique no clipe abre o piano roll).
+  * Projeto novo ja vem com um kit sintetizado (kick/snare/hats) para ouvir de imediato; troque pelos seus samples.
+  * Samples ficam dentro do projeto (comprimidos em FLAC sem perda). Formato de projeto v15 (abre v1-v14).
+- GRAVAR MIDI: selecione uma faixa MIDI (Drum Rack, instrumento VST ou Quick Sampler) e aperte R. Funciona com teclado MIDI
+  (detectado automaticamente, tambem se plugado depois) ou com o teclado do computador (Ctrl+K liga/desliga; fileiras Z-M e
+  Q-P; F7/F8 mudam a oitava; comeca no C2 = kick). Ao parar, nasce um padrao novo + clipe na faixa (duplo clique abre no piano roll).
+  Voce ouve o que toca (Rack/sampler pelos efeitos da faixa; instrumento VST ao vivo). As notas sao compensadas pela latencia
+  de saida do dispositivo + "Record offset" das Preferencias.

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=ASH Studio 45 Native
+Comment=DAW nativa — ASH Studio 45
+Exec=ash45
+Icon=ash45
+Categories=AudioVideo;Audio;Music;AudioVideoEditing;
+Terminal=false
+StartupWMClass=ASH Studio 45 Native

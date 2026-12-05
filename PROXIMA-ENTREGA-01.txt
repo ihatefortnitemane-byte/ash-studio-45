@@ -1,0 +1,21 @@
+A$H STUDIO 45 - PRÓXIMA ENTREGA 01
+
+CORREÇÃO INCLUÍDA
+- Duplo clique em um clip de áudio na Playlist agora abre diretamente o A$H Edison.
+- Duplo clique em um clip MIDI continua abrindo o Piano Roll.
+- O menu de contexto continua oferecendo "Open audio editor (Edison-style)" para clips de áudio.
+
+VALIDAÇÃO EXECUTADA
+- Build dos testes C++ independentes do JUCE em modo Release.
+- 16/16 testes passaram (CTest).
+- O aplicativo gráfico JUCE/Windows não foi compilado neste ambiente; valide com os comandos abaixo no Windows.
+
+PENDÊNCIAS DA ENTREGA COMPLETA SOLICITADA
+- Investigar e corrigir definitivamente os engasgos/pausas do áudio no Piano Roll e no VSTi. O mecanismo atual ainda usa um mutex compartilhado no callback de áudio; esta entrega não declara esse problema resolvido.
+- Biblioteca reutilizável de Drum Kits com múltiplos pads/amostras, mapeamento MIDI e presets persistentes.
+- Expansão de 20-25 efeitos nativos realmente distintos, com DSP, parâmetros e compatibilidade de projetos.
+
+BUILD WINDOWS (preservar o diretório C:\ASH45-TESTE)
+cd /d C:\ASH45-TESTE
+cmake --build build --config Release --target ASH45 --parallel 2
+start "" "C:\ASH45-TESTE\build\ASH45_artefacts\Release\ASH Studio 45 Native.exe"

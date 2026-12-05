@@ -1,0 +1,15 @@
+A$H STUDIO 45 — PATCH DE AJUSTES FINAIS (PARCIAL)
+
+Arquivos deste pacote devem ser copiados para a raiz do projeto que contém CMakeLists.txt.
+
+Alterações:
+- Preferences inclui volume do metrônomo (0 a 200%) e tema Default / Dark / Light; volume e tema são salvos em preferences.xml na pasta de dados do usuário.
+- Tecla L alterna a visibilidade da coluna Library e reajusta a área de Playlist/Piano Roll.
+- Menu de contexto da track inclui Rename track.
+- Stretch de áudio usa WSOLA nativo (pitch-preserving) e não depende mais do FFmpeg para esticar uma região.
+- Adicionado teste nativo para o WSOLA; teste de pitch shift foi corrigido para testar um valor de semitons não neutro.
+
+Importante:
+- O código de Preferences/tema e a UI JUCE não foram compilados neste ambiente: faltam bibliotecas de desenvolvimento X11/GTK/Freetype para compilar a aplicação gráfica. Não execute um EXE antigo como se fosse esta atualização.
+- Os testes de motor/DSP compilados neste ambiente passaram (15/15).
+- Este pacote ainda NÃO implementa a coleção de 100 plugins nativos nem o suporte completo a instrumentos VSTi no Piano Roll. Essas duas tarefas exigem mudanças adicionais no host de plugins e no fluxo MIDI; não estou afirmando que a DAW já está concluída com elas.

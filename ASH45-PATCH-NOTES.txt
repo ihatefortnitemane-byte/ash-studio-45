@@ -1,0 +1,23 @@
+ASH Studio 45 — patched 2026-12-04 (Neon 45 / v16)
+=====================================================
+1. Export MIDI: exportWav now copies midiPatterns into the export engine.
+   Sampler / Rack / VST instrument notes now render in WAV/MP3 export, with tails.
+2. MP3: ffmpeg is pre-checked (next to exe, then PATH). If missing, a clear
+   "ffmpeg not found" status is shown and the WAV is saved next to the .mp3
+   (same name, .wav). File replace retries ~5s (antivirus/OneDrive).
+3. Theme Neon 45 (new default): deep navy #0A1628, electric blue #2E7DE8.
+   Old Default renamed "Old School Look". Preferences lists:
+   Neon 45 (default), Dark, Light, Modern Look, Old School Look.
+   Native plugin windows use the new look. Existing prefs migrate correctly.
+4. Rack Split by Channel: right-click a Rack channel (or the track) ->
+   "Split by Channel (FL Studio style)". One sampler track per channel,
+   notes can now be pitch-shifted in the Piano Roll. Original rack is kept.
+5. Piano Roll slide: select a note + press S, or right-click -> Slide note.
+   Amber note with arrow. 808/sampler pitch glides instead of retriggering.
+   VST instruments play slide notes as normal notes. Format v16 (ASH45N16);
+   v1-v15 projects still load with slide=false.
+
+TESTS: 32/32 core tests pass (build.bat tests). Windows GUI build not yet
+validated on Linux — run build.bat tests, then build.bat on Windows.
+Backups of original files were kept as *.orig in the working copy only;
+they are NOT included in this zip.

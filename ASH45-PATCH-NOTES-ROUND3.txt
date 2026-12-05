@@ -1,0 +1,31 @@
+ASH Studio 45 — Round 3, 2026-12-04 (MP3 nao foi tocado — continua Shine)
+======================================================================
+O AZUL CIRCULADO (que_isso.png): era o arco do knob em
+Neon45::drawRotarySlider, chamado com 7 argumentos no addCentredArc —
+o JUCE desenhava uma reta do canto (0,0) ate o arco + um arco errado.
+REMOVIDO por completo: knob agora e disco escuro com aro fino azul e
+ponteiro branco curto, sempre dentro do knob. Isso corrige os 3
+lugares ao mesmo tempo: TRACK PITCH na Library, knobs Time/Feedback/
+Mix dos plugins (ex.: A$H Echo) e knob master do rodape.
+TRACK PITCH: knob agora quadrado 36x36, rotulo e valor sem sobreposicao.
+Master: knob quadrado 52x48, "0,0 dB" pintado abaixo, sem corte.
+
+VISUAL NEON MAIS PERTO DA FOTO 1:
+- Mixer FECHADO por padrao (Playlist e a vista padrao); ao abrir, ele
+  desce como gaveta ABAIXO da playlist, sem cobrir os clipes; barra de
+  rolagem do arranjo com faixa propria, mixerScroll fino no rodape do
+  mixer (antes era uma barra azul flutuante de 400 px no meio dele).
+- LCD do topo alargado: compasso 140 px ("005.1.857" cabe inteiro),
+  BPM 76 px, TIME 60 px; Quick Sampler/loop deslocados p/ nao colidir.
+- Headers: nome da track com 168 px ("MIDI - Clap + Snare (5)" cabe);
+  nomes de clipe com "..." so quando estreito demais, omitido < 30 px.
+- Rodape: abas sincronizadas com a vista real (Playlist azul por
+  padrao); brilho/gloss nas barras e faixa superior dos clipes.
+- Insert Effects: slots vazios em azul-marinho escuro, nao mais caixas
+  cinzas. Wet/Dry agora le/escreve o parametro Mix de verdade do
+  insert selecionado (antes usava amount/0.24 — no Echo, amount e o
+  Time, por isso mostrava 0%/100% com Mix em 9%). Sem Mix (ex.:
+  Compressor), o slider fica desabilitado.
+
+TESTES: 33/33 core (build.bat tests). Build GUI Windows ainda nao
+validado aqui — rodar build.bat tests, depois build.bat no Windows.

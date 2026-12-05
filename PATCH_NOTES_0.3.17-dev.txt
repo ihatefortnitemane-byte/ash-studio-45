@@ -1,0 +1,57 @@
+ASH Studio 45 Native - 0.3.17-dev
+Correcao das travadas ao mexer na interface (parte 1 do item "audio sem engasgos")
+
+CAUSA ENCONTRADA (medida, nao suposta)
+Cada checkpoint de Undo (inicio de arraste de knob, clique no Piano Roll, Mute/Solo, etc.) chamava snapshot().
+O snapshot() segurava Engine::mutex enquanto copiava o projeto INTEIRO (todo o audio dos clips, em double, mais
+os buffers de delay de cada Echo/Reverb/Chorus, 6 MB cada) e ainda pedia o estado de cada plugin VST. O callback
+de audio so espera 250 us pelo mutex; com o mutex preso por dezenas de ms, o bloco era descartado (silencio).
+Medicao (4 tracks com clip de 60 s, 1 snapshot a cada 150 ms, audio em tempo real):
+  ANTES : snapshot segurava o bloqueio ~99 ms (max 157 ms)  -> 39,7% dos blocos perdidos
+  DEPOIS: snapshot segura o bloqueio ~0,16 ms (max 0,42 ms) -> 0,18% (1 de 562 blocos)
+  (2 tracks/30 s: 8,7% -> 0%   |   1 track/10 s: 2,1% -> 0%)
+
+O QUE MUDOU
+1. Engine.hpp: novo tipo AudioData (copy-on-write) no lugar de std::vector<double> em Clip::l / Clip::r.
+   Copiar um clip (undo, clipboard) agora compartilha as amostras em O(1); so copia quando alguem ESCREVE.
+   Escrever amostra por amostra exige .mut() (ex.: clip.l.mut()[i] *= g), de proposito.
+   O audio thread so le. Se algum dia chamar mut() dentro do callback, o assert dispara nos testes.
+2. Project.hpp: snapshotEngine() - copia consistente do estado editavel segurando o bloqueio so por microssegundos
+   (audio compartilhado + buffers de delay trocados de lugar durante a copia). ensureDspBuffers(Project&) recria
+   os buffers de delay (zerados) quando um snapshot e restaurado.
+3. Main.cpp (poucas edicoes):
+   - snapshot() usa snapshotEngine(); o estado dos plugins VST agora e lido FORA do bloqueio.
+   - restoreHistory() (Undo/Redo), abertura de projeto e exportacao chamam ensureDspBuffers().
+   - checkpoint(): o limite fixo de 128 MB (que desligava o Undo em projetos grandes) foi trocado por um limite de
+     768 MB de memoria presa SOMENTE pelo historico (audio compartilhado com o projeto vivo nao conta).
+   - Aplicar preset pelo menu do slot e pelo editor nativo: o efeito (com seus 6 MB de buffer) e criado fora do bloqueio.
+   - Edicoes de amostra do Edison (ganho, normalizar, reverter, fade) e a demo usam .mut().
+4. Testes: novo tests/cow_audio.cpp (semantica copy-on-write, "audio nunca copia", snapshot independente,
+   restore com Echo identico ao original, regressao de blocos perdidos com audio em tempo real).
+   Passa normal, com AddressSanitizer/UBSan e com ThreadSanitizer.
+
+VALIDACAO
+- 23/23 testes do motor passam (g++ 14, asserts ligados).
+- Main.cpp passa na checagem de sintaxe C++20 contra os headers do JUCE. NAO foi compilado/linkado nem executado.
+
+O QUE AINDA NAO ESTA RESOLVIDO (nao declarar como resolvido antes do teste no Windows)
+- O callback de audio AINDA usa Engine::mutex (espera de 250 us). A causa dominante dos cortes foi removida, mas a
+  arquitetura sem bloqueio (fila de comandos + parametros atomicos) ainda nao foi feita. SpscCommandQueue existe e
+  esta testada, mas nao esta ligada ao motor.
+- Ainda ha trabalho pesado sob o bloqueio em operacoes menos frequentes: criar o efeito Pitch Shift ao mexer no knob
+  de pitch da track pela primeira vez, duplicar track, importar/abrir projeto, processar audio (stretch).
+- Ler o estado de um plugin VST fora do bloqueio (enquanto o audio roda) e o padrao dos hosts, mas se algum plugin
+  reclamar ao criar o snapshot (ex.: ao mexer em knobs com aquele plugin carregado), avise qual.
+- Memoria: um clip editado depois de um snapshot gera uma copia nova; o historico (ate 8 estados) prende as versoes
+  antigas, limitado a 768 MB.
+
+COMO COMPILAR (Windows, no diretorio C:\ASH45-TESTE)
+cd /d C:\ASH45-TESTE
+build.bat tests
+build.bat
+
+COMO TESTAR DE OUVIDO
+1. Abra um projeto com varias tracks de audio longas e alguns Echo/Reverb. Toque.
+2. Durante a reproducao, arraste knobs de volume/pan/efeitos, clique Mute/Solo e edite notas no Piano Roll.
+   Antes: cortes/estalos a cada clique ou arraste. Agora: nao deve haver.
+3. Teste Undo e Redo (Ctrl+Z / Ctrl+Y) com Echo/Reverb: o efeito deve continuar funcionando depois do Undo.

@@ -1,0 +1,24 @@
+ASH Studio 45 — Round 2, 2026-12-04
+=====================================
+TEMA NEON 45 (igual a foto 1, so no modo Neon):
+- Top bar 70px com LCDs pretos/ciano, transporte com glow, slider master + medidor
+- Library com Search, botoes Import audio / +Track / Hand / Output/Sends /
+  Split / Stretch / Demo / Preferences / Export audio, logo A$H 45 com glow
+- Painel direito "Insert Effects" sempre visivel, 8 slots, + Add / - Remove,
+  Wet/Dry. Rodape com abas Mixer / Piano Roll / Playlist / Browser.
+- Clips arredondados com cores saturadas. Outros temas inalterados.
+- Limite conhecido: layout pensado para 1380x780 ou maior; a caixa Search
+  da Library e visual (nao busca ainda); slider master do topo e visual,
+  o controle real continua no knob do rodape.
+
+MP3 SEM FFMPEG:
+- Encoder Shine embutido (LGPL-2.1, manter aviso ao distribuir), 320 kbps
+  CBR, 44.1 kHz, codificado em streaming durante o render. Sem ffmpeg,
+  sem WAV intermediario, sem processo externo no export.
+- Mensagens de exportacao em PT-BR. Falha mostra "Falha na exportacao"
+  na barra + motivo completo num dialogo.
+- ffmpeg restante so como fallback de IMPORTACAO (Quick Sampler / import),
+  se o decodificador do JUCE falhar. Exportacao nao usa ffmpeg.
+
+TESTES: 33/33 core (build.bat tests). Build GUI Windows ainda nao validado
+aqui — rodar build.bat tests, depois build.bat no Windows.

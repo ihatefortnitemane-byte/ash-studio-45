@@ -1,0 +1,34 @@
+ASH Studio 45 — Round 4, 2026-12-04 (MP3 nao foi tocado — continua Shine)
+======================================================================
+F10 / INSERT EFFECTS NAO FECHAVA — CAUSA: no modo Neon, todo resized()
+e todo applyTheme() forcavam showFX=true de novo, entao o F10 e o
+botao FX F10 desligavam e o redesenho ligava de volta na hora.
+CORRIGIDO: o padrao showFX=true so vale na 1a vez que o Neon e
+aplicado (neonFxDefaultDone). Depois disso F10, botao FX F10 e menu
+Mix -> "Insert effects" ligam E desligam de verdade, em todos os temas.
+
+ABAS DO RODAPE SOBRE O ANALISADOR DE VOLUME — CAUSA MEDIDA: as barras
+de nivel master legadas eram desenhadas em h-52/h-44 (amarelas,
+y=808-820 num print 1589x860), cruzando os textos "Piano Roll" e
+"Rack". CORRIGIDO: no Neon essas barras nao sao mais desenhadas (o
+Neon ja tem as 5 barrinhas ao vivo no topo); abas alargadas p/ caber
+o texto; status movido p/ baixo das abas; abas + FX F10 trazidos p/
+frente p/ nenhum componente comer os cliques. A area vazia abaixo
+das tracks e so espaco vazio da timeline (igual a foto 1).
+
+KNOBS E PLUGINS MODERNOS (estilo Auto-Tune, so Neon):
+- Knobs com arco de valor CORRETO: a assinatura do JUCE 8 foi
+  conferida no fonte — addCentredArc(x,y,rx,ry,rot,from,to,
+  startAsNewSubPath); o 8o arg nao e "clockwise". A matematica do
+  arco foi extraida p/ src/KnobUtils.hpp com teste native_knob_arc.
+- Playlist: knobs de pan e sliders de volume com arco teal, ponteiro
+  branco curto e caixinha de valor ("-6,5 dB"); faders do Mixer e
+  knob master no mesmo estilo.
+- Plugins nativos (FXEditor): fundo charcoal, knob principal GRANDE
+  com arco colorido, knobs menores com arcos de cores diferentes e
+  caixinha de valor abaixo de cada um (ex.: Time "250 ms", Mix "9%").
+  Presets/Bypass no topo. Editores VST/externos nao foram tocados.
+
+TESTES: 34/34 core (build.bat tests, incl. native_knob_arc).
+Build GUI Windows ainda nao validado aqui — rodar build.bat tests,
+depois build.bat no Windows.

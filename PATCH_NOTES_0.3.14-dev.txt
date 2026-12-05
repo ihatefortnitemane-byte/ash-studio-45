@@ -1,0 +1,31 @@
+ASH Studio 45 Native - 0.3.14-dev
+
+Changes
+
+1. Insert Effects shortcut
+- F10 now toggles the Insert Effects panel directly instead of simulating a click on the toolbar button.
+- The shortcut is also forwarded from the Piano Roll, native effect editors, external plugin editor roots, and the Edison editor window.
+
+2. Quick Sampler envelope and Cut Self
+- Added Attack, Hold, Decay, Sustain, and Release controls to the Quick Sampler area.
+- The sampler renderer applies the envelope to each MIDI-triggered sample voice.
+- Cut Self chokes the previous voice at the next strictly later note onset on that sampler track; notes starting at the same beat do not choke one another.
+- New sampler envelope settings are saved in native project format ASH45N13. Older project formats remain readable and receive default envelope settings.
+
+3. Piano Roll editing
+- Dragging on empty grid space selects notes intersecting the selection rectangle.
+- Clicking empty grid space still creates a note.
+- Ctrl+C copies selected notes; Ctrl+V pastes them relative to the last clicked grid position, snapped to the current division.
+- Delete/Backspace removes selected notes.
+- Selected notes are visually highlighted.
+
+4. Multi-track selection and editing
+- Ctrl-click toggles tracks in the selection; Shift-click selects a contiguous range.
+- Dragging the gain control of a selected track applies the same dB change to all selected tracks in both Playlist headers and Mixer strips.
+- Dragging a selected track header in the Playlist or Mixer moves the selected group while preserving relative order and remapping track routing references.
+
+Validation
+- 19/19 dependency-free engine tests pass.
+- The sampler regression test checks ADSR stage values, actual sample-render output during attack/sustain/release, Cut Self choke timing, and ASH45N13 project persistence.
+- Main.cpp passes a GCC C++20 syntax-only check against the bundled JUCE headers.
+- A full Linux GUI build was not completed because this environment is missing X11 development headers (Xrandr.h). Windows GUI runtime interaction still needs testing.

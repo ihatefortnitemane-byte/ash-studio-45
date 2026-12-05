@@ -1,0 +1,24 @@
+A$H STUDIO 45 - CORRECAO DA ENGINE
+
+Arquivos alterados:
+- src/Engine.hpp
+- src/Project.hpp
+- src/Main.cpp
+
+O que foi corrigido:
+- Restaurada a estrutura Engine::stats usada pelo atalho F9.
+- Medicao de blocos renderizados, tempo total/maximo, orcamento por bloco e overruns.
+- A contagem inclui blocos que nao conseguem adquirir o mutex.
+- Restaurada a compatibilidade dos buffers DSP auxiliares usados por snapshot/undo.
+- Conversoes numericas explicitas nos pontos indicados pelos avisos C4244 do Main.cpp.
+
+Para aplicar, extraia o ZIP na pasta do projeto, mantendo a estrutura src/ e substituindo os tres arquivos.
+
+Validacao realizada neste ambiente:
+- 23/23 testes nativos selecionados passaram, incluindo render_stats.
+- Os testes antigos pitch_rates e cow_audio nao compilam com a API atual de Clip/Engine deste ZIP.
+- O build completo da interface JUCE nao foi validado neste ambiente Linux porque faltam dependencias de sistema (FreeType/X11). Compile no Windows com o fluxo habitual.
+
+Comando Windows:
+cd /d C:\ASH45-TESTE
+cmake --build build --config Release --target ASH45 --parallel 2

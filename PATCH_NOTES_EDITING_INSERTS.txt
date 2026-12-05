@@ -1,0 +1,29 @@
+A$H Studio 45 - Playlist Snap + Insert Chain Copy/Paste
+
+Implemented in src/Main.cpp:
+
+1) Playlist movement now uses the Steps selector as a musical snap grid.
+   - None keeps the previous free movement behavior.
+   - Other divisions quantize the selected group by snapping the group's
+     anchor region and preserving relative offsets between selected regions.
+   - The same Steps grid is applied to the trim-start and resize-end gestures.
+   - Existing Stretch snapping remains in place.
+
+2) Insert Effects menu now includes:
+   - Copy entire Insert Effects chain
+   - Paste Insert Effects chain
+   Copy captures all ten slots, including native effect settings and external
+   plugin state. Paste restores external effect instances independently where
+   the plugin can be loaded. Missing external effects are reported in status.
+
+Validation:
+- All 15 dependency-free C++ engine tests passed in Release on Linux.
+- Full JUCE GUI build could not be completed in this environment because the
+  Linux image lacks X11/Xrandr and other JUCE GUI development dependencies.
+  The Windows GUI build must still be run with the project's Visual Studio
+  toolchain.
+
+Not included in this patch:
+- VST3 instrument hosting (VSTi) and MIDI routing into instrument processors.
+- The requested expansion to 100+ native DSP plugins. The existing 31 effect
+  types remain unchanged; these need separate DSP implementation and tests.

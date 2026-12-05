@@ -1,0 +1,26 @@
+ASH Studio 45 — Round 8 (cross-platform), 2026-12-05
+=======================================================
+WINDOWS: build.bat como voce ja usa (VS 2026). Novo: o .exe agora
+nao precisa do Visual C++ Redistributable (runtime estatico /MT no
+CMake). Se der problema no build no Windows, apague o bloco /MT do
+CMakeLists.txt e volta a precisar do vcredist — esta documentado.
+LINUX: build.sh novo (bash build.sh) + launch.sh corrigido. A
+interface completa foi compilada e RODADA aqui no Linux (Ubuntu
+24.04) — Neon 45, 10 slots de Insert Effects, seletor "None".
+AppImage incluso a parte: roda em qualquer Linux (CachyOS, Arch,
+Ubuntu, Fedora) — chmod +x e abre.
+MAC: projeto pronto no CMake (um unico binario universal: Intel
+x86_64 + Apple Silicon arm64, a partir do High Sierra 10.13).
+Binario de Mac NAO compilado aqui (precisa do Xcode) — ele e
+construido automaticamente pelo GitHub Actions (ver guia).
+GITHUB ACTIONS: .github/workflows/build.yml — a cada tag v* ele
+compila Windows + Linux AppImage + macOS universal e publica os 3
+arquivos no GitHub Release automaticamente.
+GUIA: leia GUIA-DISTRIBUICAO.md — passo a passo em PT-BR: criar o
+repo no GitHub, subir o codigo, taguear v0.3.17, e como os usuarios
+instalam em cada sistema.
+ATENCAO: este zip inclui JUCE/CMakeLists.txt (arquivo restaurado
+dentro da pasta JUCE) — copie-o para dentro da sua pasta JUCE junto
+com o resto, senao o build.bat baixa o JUCE do GitHub de novo.
+TESTES: 37/37 core (build.bat tests).
+VERSAO 0.3.17: primeira versao publica (bump de 0.3.16 -> 0.3.17 em CMakeLists.txt e src/Main.cpp, 2 lugares).

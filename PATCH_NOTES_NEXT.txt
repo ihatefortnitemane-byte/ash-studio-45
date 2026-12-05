@@ -1,0 +1,23 @@
+ASH Studio 45 - patch overlay (source)
+
+Apply these files over your existing project, preserving the same relative paths:
+  src/Engine.hpp
+  src/Main.cpp
+
+Changes in this patch:
+- Pitch Correction pitch detection changed to a fixed-buffer YIN-style difference / CMND detector with parabolic lag refinement.
+- Ctrl+V Playlist paste now anchors to engine.position (the current playback cursor), not engine.anchor.
+
+Already present in the submitted project (verified, not changed here):
+- F10 toggles the Insert Effects panel.
+- F11 toggles fullscreen.
+- Transport toggle preserves the paused position.
+- Existing send routing/render tests.
+
+IMPORTANT REMAINING WORK:
+The real-time audio architecture is NOT fully fixed in this patch. Engine::render still takes Engine::mutex and waits up to 250 microseconds before returning a missed block. Eliminating that dependency safely requires moving UI mutations to a command queue / immutable audio state and updating all shared data paths; this patch does not claim that work is complete. Please keep a backup and test the changed pitch correction before using it in a project.
+
+Validation performed here:
+- Core CMake build completed.
+- 21/21 dependency-free native tests passed, including pitch_artifacts, realtime, transport_pause, and send_render.
+- The full JUCE Windows application was not built in this environment.

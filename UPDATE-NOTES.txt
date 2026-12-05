@@ -1,0 +1,64 @@
+A$H STUDIO 45 — DOUBLE-PRECISION ENGINE UPDATE
+================================================
+
+Files to replace:
+  src/Engine.hpp
+  src/ExternalHost.hpp
+  src/Project.hpp
+  src/Main.cpp
+
+What changed
+------------
+1. The native audio engine now uses IEEE-754 double precision (64-bit) for:
+   - clip sample storage
+   - DSP processing and effect state
+   - track, bus, send and master summing buffers
+   - internal routing and render buffers
+   - recording capture buffers
+
+2. The audio-device callback converts between the internal double signal path
+   and the float format commonly used by audio devices. This is a device
+   boundary conversion, not float processing inside the engine.
+
+3. VST hosting requests double precision when a plug-in reports that it
+   supports it. Plug-ins that only support single precision are bridged at the
+   plug-in boundary using float buffers.
+
+4. Export menu now offers:
+   - 16-bit PCM WAV
+   - 24-bit PCM WAV
+   - 32-bit Float WAV
+   - 64-bit Float WAV
+   - MP3 320 kbps
+
+   The 64-bit WAV writer writes IEEE-float64 samples and a WAVE_FORMAT_IEEE_FLOAT
+   header. The other WAV formats use JUCE's WAV writer. MP3 is encoded through
+   FFmpeg from a temporary 24-bit PCM WAV.
+
+5. Native project files now save as ASH45N08. Existing ASH45N01–ASH45N07 files
+   remain readable; older float audio samples are converted to double on load.
+
+Validation
+----------
+- The 9 dependency-free C++ test targets built successfully with GCC 14.
+- All 9 tests passed (ctest).
+- The complete JUCE desktop application was not compiled in this environment:
+  Linux GUI development headers (including Xrandr) are unavailable. Therefore
+  the Windows MSVC application build still needs to be run on your PC.
+
+Windows build
+-------------
+1. Extract this ZIP into C:\ASH45-Windows and allow it to replace the four
+   files listed above.
+2. Open the Visual Studio 2026 Developer Command Prompt.
+3. Run:
+
+   cmake -S C:\ASH45-Windows -B C:\ASH45-build -G "Visual Studio 18 2026" -A x64 -DJUCE_DIR=C:\ASH45-Windows\JUCE
+   cmake --build C:\ASH45-build --config Release --target ASH45 --parallel 2
+
+Important
+---------
+This update does not yet replace the audio callback's existing try-lock
+architecture. If the engine mutex is busy, the callback can still skip a
+block. That is a separate real-time scheduling issue and should not be confused
+with the precision refactor.
