@@ -129,6 +129,7 @@ inline void replaceFile(const std::string& tmp,const std::string& dst){
 #endif
 inline void saveProject(const std::string& path,const Project& p){auto tmp=path+".tmp";{std::ofstream o(fsPath(tmp),std::ios::binary|std::ios::trunc);o.write("ASH45N16",8); /* v16: MidiNote.slide flag */io::AudioPool audioPool;io::PoolScope poolScope(&audioPool);io::put(o,p.bpm);io::put(o,p.anchor);io::put(o,int32_t(p.numerator));io::put(o,int32_t(p.denominator));io::put(o,uint32_t(p.tracks.size()));for(auto& t:p.tracks)io::track(o,t);io::track(o,p.master);io::midiPatterns(o,p.midiPatterns);o.flush();if(!o)throw std::runtime_error("Unable to save project");}replaceFile(fsPath(tmp),fsPath(path));}
 inline void ensureDspBuffers(Insert& f){
+ if(f.type==FX::EQ&&f.spectrum.empty())f.spectrum.assign(1024,0.0);
  if(f.dl.empty()||f.dr.empty()||(f.type==FX::PitchCorrection&&f.aux.empty())){
   auto fresh=makeInsert(f.type);
   if(f.dl.empty())f.dl=std::move(fresh.dl);
