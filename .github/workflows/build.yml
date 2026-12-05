@@ -64,7 +64,7 @@ jobs:
           cmake --build build --parallel 2
           ctest --test-dir build --output-on-failure
       - name: AppImage
-        run: ./tools/make-appimage.sh "ASH-Studio-45-Native-${{ github.ref_name }}-linux-x86_64.AppImage"
+        run: bash ./tools/make-appimage.sh "ASH-Studio-45-Native-${{ github.ref_name }}-linux-x86_64.AppImage"
       - uses: actions/upload-artifact@v4
         with:
           name: linux-x86_64

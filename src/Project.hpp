@@ -5,6 +5,7 @@
 #include <map>
 #include <cstring>
 #include <cstdint>
+#include <cstdio>
 #include <filesystem>
 #include <thread>
 #include <chrono>
@@ -100,9 +101,16 @@ inline void shiftTakeEarlier(Clip& c,double seconds){
  c.start=0;
 }
 // Caminhos chegam em UTF-8 (JUCE): no Windows std::string seria lido como ANSI e estragaria acentos (ex.: "Gravacao de voz").
+// No macOS o std::filesystem so existe a partir do 10.15 e o deployment target e 10.13: fora do Windows o caminho segue
+// como std::string (UTF-8 nativo no macOS/Linux) e o rename/copia usa <cstdio>. No Windows mantem-se std::filesystem.
+#ifdef _WIN32
 inline std::filesystem::path fsPath(const std::string& s){return std::filesystem::path(std::u8string(s.begin(),s.end()));}
+#else
+inline const std::string& fsPath(const std::string& s){return s;}
+#endif
 // Troca o arquivo temporario pelo definitivo. Antivirus/OneDrive costumam segurar um arquivo grande recem-gravado por alguns
 // segundos e o rename falha: tenta de novo por ~5 s e, se ainda falhar, copia por cima e apaga o temporario.
+#ifdef _WIN32
 inline void replaceFile(const std::filesystem::path& tmp,const std::filesystem::path& dst){
  std::error_code ec;
  for(int attempt=0;attempt<25;++attempt){std::filesystem::rename(tmp,dst,ec);if(!ec)return;std::this_thread::sleep_for(std::chrono::milliseconds(200));}
@@ -110,6 +118,15 @@ inline void replaceFile(const std::filesystem::path& tmp,const std::filesystem::
  if(!ec){std::error_code ignore;std::filesystem::remove(tmp,ignore);return;}
  throw std::runtime_error("Could not finish saving ("+ec.message()+"). The complete project was kept as: "+tmp.string());
 }
+#else
+inline void replaceFile(const std::string& tmp,const std::string& dst){
+ for(int attempt=0;attempt<25;++attempt){if(std::rename(tmp.c_str(),dst.c_str())==0)return;std::this_thread::sleep_for(std::chrono::milliseconds(200));}
+ {std::ifstream in(tmp,std::ios::binary);std::ofstream out(dst,std::ios::binary|std::ios::trunc);
+  if(in&&out){out<<in.rdbuf();out.flush();}
+  if(!in||!out)throw std::runtime_error("Could not finish saving. The complete project was kept as: "+tmp);}
+ std::remove(tmp.c_str());
+}
+#endif
 inline void saveProject(const std::string& path,const Project& p){auto tmp=path+".tmp";{std::ofstream o(fsPath(tmp),std::ios::binary|std::ios::trunc);o.write("ASH45N16",8); /* v16: MidiNote.slide flag */io::AudioPool audioPool;io::PoolScope poolScope(&audioPool);io::put(o,p.bpm);io::put(o,p.anchor);io::put(o,int32_t(p.numerator));io::put(o,int32_t(p.denominator));io::put(o,uint32_t(p.tracks.size()));for(auto& t:p.tracks)io::track(o,t);io::track(o,p.master);io::midiPatterns(o,p.midiPatterns);o.flush();if(!o)throw std::runtime_error("Unable to save project");}replaceFile(fsPath(tmp),fsPath(path));}
 inline void ensureDspBuffers(Insert& f){
  if(f.dl.empty()||f.dr.empty()||(f.type==FX::PitchCorrection&&f.aux.empty())){

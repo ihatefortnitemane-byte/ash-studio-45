@@ -8,7 +8,7 @@ if(APPLE)
   set(CMAKE_OSX_DEPLOYMENT_TARGET "10.13" CACHE STRING "macOS minimo suportado (High Sierra)")
   set(CMAKE_OSX_ARCHITECTURES "x86_64;arm64" CACHE STRING "Arquiteturas do binario universal")
 endif()
-project(ASH45Native VERSION 0.3.17 LANGUAGES C CXX)
+project(ASH45Native VERSION 0.3.18 LANGUAGES C CXX)
 # Nao empacotar os arquivos de desenvolvimento do JUCE/SoundTouch: as regras
 # de install() deles nao tem COMPONENT, entao cairiam no componente
 # "Unspecified" — que o CPack SEMPRE instala (ele forca
