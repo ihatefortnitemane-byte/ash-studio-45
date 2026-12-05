@@ -25,3 +25,4 @@ com o resto, senao o build.bat baixa o JUCE do GitHub de novo.
 TESTES: 37/37 core (build.bat tests).
 VERSAO 0.3.17: primeira versao publica (bump de 0.3.16 -> 0.3.17 em CMakeLists.txt e src/Main.cpp, 2 lugares).
 CI FIX v0.3.18: (1) Windows: tests/midi.cpp usava caminho fixo "/tmp/..." que nao existe no Windows — agora usa std::filesystem::temp_directory_path() como todos os outros testes (era o unico teste nao-portavel; causou exit code 8 no CI). (2) Linux: workflow chama o AppImage via "bash ./tools/make-appimage.sh" porque o git no Windows nao preserva o bit executavel (Permission denied, exit 126). (3) Versao 0.3.17 -> 0.3.18.
+v0.3.19: (1) Correcoes de build do macOS encontradas pela compilacao cruzada osxcross: Main.cpp narrowing double->float em FXEditor::refresh (Clang trata como erro); Project.hpp std::filesystem nao existe abaixo do macOS 10.15 — agora usa std::rename/std::remove fora do Windows. (2) Versao 0.3.18 -> 0.3.19.

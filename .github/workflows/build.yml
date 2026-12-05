@@ -9,7 +9,7 @@
 #                          Arch/CachyOS, etc.)
 #   macOS universal ...... .dmg com o .app (Intel High Sierra 10.13+ e Apple Silicon M1+,
 #                          um unico binario universal)
-# OBS: o runner macos-14 e Apple Silicon; o slice x86_64 e cross-compilado pelo Xcode,
+# OBS: o runner macos-13 e Intel; o slice arm64 e cross-compilado pelo Xcode (macos-14 recusou a configuracao "macos-14-arm64-us-default" na conta do Ricardo — ver run v0.3.18),
 #      nao precisa de dois jobs. Se o Xcode do runner um dia recusar o deployment
 #      target 10.13, suba CMAKE_OSX_DEPLOYMENT_TARGET para 10.15 no CMakeLists.txt.
 name: Build ASH Studio 45
@@ -72,7 +72,7 @@ jobs:
 
   macos:
     name: macOS universal (Intel + Apple Silicon)
-    runs-on: macos-14
+    runs-on: macos-13
     steps:
       - uses: actions/checkout@v4
       - name: Build do app + testes do motor
