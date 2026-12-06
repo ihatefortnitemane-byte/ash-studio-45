@@ -1,0 +1,231 @@
+ASH STUDIO 45 — NOTAS DA RODADA 21 (v0.3.32, SEM MUDANCA ADOTADA)
+=====================================================================
+Data: 2026-12-06. Objetivo: corrigir os pequenos residuos restantes
+da 0.3.32 (o Ricardo ouviu e disse "ta muito bom", e pediu para
+resolver os detalhinhos). Esta foi uma rodada ESTRUTURAL: o ajuste
+de comps chegou ao limite (erro total de GR 0.57 dB na 0.3.32).
+CONCLUSAO: nenhuma mudanca estrutural passou nos criterios de
+aceitacao. A versao continua 0.3.32 — nenhum codigo de producao foi
+alterado, nenhum .app refeito, nenhum zip gerado. Os motivos, com
+evidencia, estao abaixo.
+
+1. RE-MEDICAO (vocal real, mesma tomada, 163.5 s, 44.1 kHz estereo)
+-------------------------------------------------------------------
+Arquivos: r16_au.wav (int16) e ash32_real.wav (float32). Medicao
+reproduzida do zero (r21_measure.py): a tabela foi CONFIRMADA.
+
+AU (alvo):   niveis B1 -42.09 / B2 -37.81 / B3 -35.54 / B4 -38.44 dBFS
+             GRs 14.13 / 18.75 / 14.60 / 7.73 dB; geral -31.86; crest 22.73;
+             centroide 2911 Hz.
+0.3.32:      niveis B1 -42.60 / B2 -37.85 / B3 -35.53 / B4 -38.44 dBFS
+             GRs 14.64 / 18.79 / 14.59 / 7.73 dB (erro total 0.56 dB);
+             geral -31.92 (-0.06 dB); crest 26.14 (+3.41 dB);
+             centroide 3002 Hz (+91 Hz).
+             Bandas vs AU: <200 -0.47, 200-900 +0.01, 900-4k +0.06, >4k +0.05 dB.
+             Presenca 2-5k +0.92 dB; ar 10-16k +0.02 dB; agudos 4-16k +0.07 dB.
+             Rolloff 85%: 9340 vs AU 9335 Hz; 95%: 10449 vs 10471 Hz.
+             Envelope corr 0.9958, aligned corr 0.7914.
+             1/3 de oitava (ASH32-AU): 50:-4.0, 63:-3.7, 80:-3.2, 100:-2.3,
+             125:-0.6, 160:-0.2, 200:-1.2, 250:-3.6, 315:-3.8, 400:-1.0,
+             500:+0.0, 630:+1.9, 800:+1.3, 1000:-0.3, 1250:-0.2, 1600:-0.4,
+             2000:-0.0, 2500:+1.4, 3150:+1.8, 4000:+0.7, 5000:-0.1, 6300:+0.4,
+             8000:+0.2, 10000:+0.0, 12500:-0.3, 16000:-0.5.
+
+Residuos (ordem de prioridade):
+(a) dip 250-315 Hz (-3.6/-3.8 dB);
+(b) sub profundo 50-100 Hz (-2.3 a -4.0 dB);
+(c) bump 630 Hz (+1.9 dB) e medios-altos 2500-3150 Hz (+1.4/+1.8 dB);
+(d) crest +3.41 dB (picos -5.77 vs AU -9.14 dBFS);
+(e) presenca 2-5k +0.92 dB.
+
+Criterios de aceitacao desta rodada (definidos no brief): adotar uma
+mudanca SOMENTE se ela melhorar ao menos um residuo em >= 1 dB E
+mantiver erro total de GR < 1 dB, nivel geral dentro de +-0.5 dB do AU,
+ar/agudos dentro de +-0.5 dB, e nao criar nenhum residuo novo > 1 dB.
+
+2. DIAGNOSTICO: GANHO EFETIVO POR FREQUENCIA + CURTO PRAZO (r21_d2.py)
+------------------------------------------------------------------------
+Ganho efetivo vs a vocal seca reconstruida (r18_dry.f32), por 1/3 de
+oitava — AU e nativo 0.3.32 na mesma referencia:
+- O ganho do AU NAO e plano dentro das bandas: em B1, 50 Hz -11.04 dB
+  vs media de B1 -14.13 dB (o AU comprime o sub 3 dB MENOS que a media);
+  em B2, 250 Hz -14.81 dB vs media -18.75 dB (3.9 dB menos), mas 630 Hz
+  -20.75 dB (2 dB MAIS que a media); em B3, 2500-3150 Hz -14.46/-13.98 dB
+  (1.4-1.8 dB mais que a media de -14.60 dB). Em B4 o ganho do AU e
+  plano (~-11 dB em 5-16 kHz, coerente com o acerto do brilho).
+- Ganho por janela de 25 ms, por banda, separado por nivel da banda
+  seca (r21_d2.py) — a causa e o CURSO TEMPORAL do detector:
+  * B1, janelas QUIETAS (banda seca -90 a -30 dBFS): ganho do AU
+    +4.1 a +4.8 dB ACIMA do nativo (o AU comprime os momentos quietos
+    4-5 dB menos). Janelas FORTES (-30 a -10 dBFS): so +0.9 a +1.0 dB.
+  * B2, janelas MEDIAS (-30 a -20 dBFS, onsets): ganho do AU +3.42 dB
+    acima do nativo (o AU comprime os onsets bem menos). Janelas MAIS
+    FORTES (-10 a 10 dBFS): ganho do AU -1.53 dB ABAIXO (o AU comprime
+    os picos sustentados MAIS).
+  * B3: padrao mais suave (quietas -1.14 dB, medias +0.96 dB, fortes
+    +0.07 dB). B4: todas as faixas dentro de +-0.6 dB (brilho certo).
+- Leitura: o detector efetivo do AU se comporta como um detector MAIS
+  LENTO / tipo RMS que o detector de PICO do nativo (20/40 ms): ele le
+  mais baixo nos momentos quietos/esparsos e responde mais devagar nos
+  onsets, mas comprime mais os trechos sustentados mais altos. Isso
+  explica (a) 250 Hz (onsets), (b) 50 Hz (momentos quietos) e (c)
+  630/2500-3150 Hz (trechos sustentados). E um efeito de PONDERACAO
+  TEMPORAL, nao de crossover nem de lei.
+
+3. HARNESS DE VARIANTES (r21_harness.cpp, r21_src/Engine.hpp)
+---------------------------------------------------------------
+Harness novo com chave de crossover (0=LR4, 1=BW1@200, 2=BW1@all,
+3=BW3@200, 4=BW3@all, 5=LR2@200), joelho extra na lei (knee) e
+blend peak/RMS no detector. Validado: modo LR4 e BYTE-IDENTICO ao
+harness R18 (r18_harness) na mesma entrada e comps — a base e o DSP
+real do Engine, nao uma reimplementacao.
+BUG ENCONTRADO E CORRIGIDO NO CAMINHO: a primeira versao do one-pole
+HP usava o ganho a=1-exp(-2*pi*fc/sr) no feedforward, que ZERAVA o
+rem (flatness -39 dB). Corrigido para os coeficientes bilineares
+corretos (LP b0=b1=al/(1+al); HP b0=-b1=1/(1+al); a1=-c;
+c=(1-al)/(1+al); al=pi*fc/sr; LP+HP=1 exato). Depois da correcao, o
+LR4 continuou byte-identico.
+
+4. VARIANTES DE CROSSOVER (todas REJEITADAS)
+----------------------------------------------
+Teste de flatness (comp=0 — o plugin sem compressao deve ser
+transparente) + run completo com os comps 0.3.32 no dry reconstruido,
+delta por frequencia vs LR4:
+- LR2@200: flatness com NOTCH de -6.7 dB em 160 Hz e -6.6 dB em
+  200 Hz (LP+HP do LR2 somam zero no fc — previsto pela teoria,
+  confirmado). Full-run: 250 Hz -2.17 dB (PIORA o dip). REJEITADO.
+- BW1@200 (Butterworth 1a ordem so em 200 Hz): flatness com BUMP de
+  +2.5 dB em 315 Hz e +2.1/+2.3 dB em 200/250 Hz, e -2.2 dB em 1250 Hz.
+  A causa foi confirmada por calculo EXATO da funcao de transferencia
+  do banco sequencial: o par LR4 soma um all-pass (modulo 1, fase
+  != 0), e misturar BW1 (soma 1 exato) com LR4 cria ripple de fase —
+  nao e bug do harness. Full-run: 250 Hz +4.50, 315 Hz +5.36 dB
+  (corrige o dip, mas PASSA do ponto), 400 Hz +5.15, 500 Hz +4.63,
+  630 Hz +2.91 dB (cria residuos enormes onde nao havia). Com
+  re-derivacao de comps (coordinate descent com F, r21_opt_bw1.py):
+  melhor erro de GR 1.76 dB (B2 travou em 17.67 dB mesmo com comp
+  31.2 dB — ACIMA do range 0..30 dB), e os residuos previstos ficam
+  315 Hz +2.71, 400 Hz +5.47, 500 Hz +5.77, 630 Hz +5.32 dB.
+  REJEITADO (piora o total e cria residuos > 5 dB).
+- BW1@all: flatness 0.00 dB em tudo (perfeito — cada par BW1 soma 1).
+  Mas full-run: 250 Hz -0.30, 315 Hz +0.27 dB (NAO corrige o dip) e
+  cria -1.72 dB em 5000 Hz e -1.34 dB em 6300 Hz (quebra o brilho) e
+  +1.27 dB em 630 Hz. REJEITADO.
+- BW3@200: flatness -4.0 dB em 200 Hz; full-run 250 Hz -4.60 dB
+  (direcao ERRADA — afunda mais o dip). REJEITADO.
+- BW3@all: flatness ate -2.6 dB; full-run 250 Hz -3.85 dB (direcao
+  errada). REJEITADO.
+Conclusao: nenhuma ordem de crossover corrige o dip sem quebrar outra
+coisa. O dip 250-315 Hz NAO e um problema de ordem do crossover.
+
+5. VARIANTE DE LEI: JOELHO EXTRA ACIMA DO CAP (crest) — REJEITADA
+-------------------------------------------------------------------
+GR = comp*min(over/head,1) + k*max(0, over-head), k = 0.1/0.2/0.3,
+LR4, comps 0.3.32 (r21_knee_atk.py):
+- k=0.1: crest -0.14 dB (irrisorio); erro de GR 0.56 -> 2.93 dB.
+- k=0.2: crest -0.32 dB; erro de GR 5.21 dB.
+- k=0.3: crest -0.25 dB (satura/reverte); erro de GR 7.39 dB.
+O joelho extra NAO e um efeito so-de-pico: ele sobe o GR de TODAS as
+bandas (a vocal passa muito tempo acima de thr+head), e baixa o RMS
+junto com o pico — por isso o crest quase nao mexe. REJEITADA.
+O crest residual e estrutural da lei limitada + detector de pico
+(o cap deixa os transientes passarem); o R20 ja tinha mostrado que
+attack mais rapido PIORA o crest.
+
+6. VARIANTES DE BALISTICA (attack/release) — REJEITADAS
+---------------------------------------------------------
+r20_harness_atk (override de attack/release), LR4, comps 0.3.32:
+- attack 30 ms / rel 40 ms: deltas de ganho +0.33/+0.39/+0.51 dB em
+  50/250/315 Hz (direcao CERTA, confirmando a hipotese do detector
+  mais lento — mas < 1 dB, abaixo do criterio); erro de GR 1.08 dB;
+  crest -0.17 dB.
+- attack 40 ms / rel 40 ms: deltas +0.69/+0.81/+1.05 dB em 50/250/315 Hz
+  (315 Hz chega a +1.05 dB, mas 50/250 Hz ficam < 1 dB); erro de GR
+  1.69 dB; crest -0.34 dB. E exigiria dobrar o attack do arquivo
+  (20 ms, valor EXATO do WILL.aupreset) por < 1 dB de ganho.
+- attack 20 ms / rel 80 ms: direcao ERRADA (deltas negativos),
+  crest +0.07 dB (piora).
+- attack 30 ms / rel 80 ms: deltas ~0 (sem efeito); erro de GR 0.59 dB.
+Alem disso, o attack mais lento SOBE tambem 630/2500/3150 Hz (+0.2 a
++0.6 dB), onde o nativo JA esta alto demais (+1.9/+1.4/+1.8 dB) — ou
+seja, ele ajuda os residuos negativos e piora os positivos. Efeito
+liquido ~zero. REJEITADAS.
+
+7. VARIANTE DE DETECTOR: BLEND PEAK/RMS — REJEITADA
+-----------------------------------------------------
+Detector = media geometrica (em dB) entre o envelope de pico e o
+envelope RMS (mesma balistica 20/40 ms), blend 0.25/0.5/1.0:
+- blend 0.5: deltas de ganho -0.28/-0.27/-0.39 dB em 50/250/315 Hz
+  (direcao ERRADA — baixa os ganhos onde precisava subir); erro de
+  GR 1.13 dB; crest +0.12 dB (piora).
+- blend 1.0 (RMS puro): deltas -0.40/-0.40/-0.57 dB; erro 1.51 dB.
+Sanity check com senos puros confirmou a implementacao: num seno, o
+envelope de pico com balistica 20/40 ms le ~a media de |x| (0.637A),
+nao o pico — por isso peak e RMS leem quase igual em sinais
+estacionarios, e o blend quase nao muda nada na reconstrucao
+(que e um sinal suavizado, pouco esparso). Na vocal REAL esparsa, a
+diferenca peak/RMS e grande — e o R16/R17 PROVOU que detectores RMS/
+lentos destroem o acerto de bandas (0.3.28: erro total 19.06 dB;
+0.3.29 janela 480 ms: 26.45 dB) e a reconstrucao SUPERestima o GR
+de detectores lentos em ~5-10 dB (cross-check 0.3.29). Ou seja: o
+blend nao e previsivel pelo harness e tem evidencia real contra ele.
+REJEITADO.
+
+8. POR QUE NADA PASSOU (a causa identificada, e o limite)
+----------------------------------------------------------
+O diagnostico D2 identifica a causa com numeros: o AU se comporta
+como se seu detector lesse ~4-5 dB abaixo do pico nos momentos
+quietos/esparsos (B1) e respondesse mais devagar nos onsets (B2),
+comprimindo mais os trechos sustentados mais altos. Isso e uma
+propriedade do TIPO de detector do AU — e o DSP exato da Apple e
+codigo fechado. Cada tentativa de replica-lo com as pecas disponiveis
+falhou por um motivo medido:
+- crossover mais largo: vaza o GR leve demais para longe (ate +5.8 dB
+  de residuos novos) e/ou cria ripple de fase no banco sequencial;
+- lei com joelho extra: sobe o GR de tudo, nao so dos picos;
+- attack mais lento: move < 1 dB e piora os residuos positivos;
+- detector RMS/blend: nao transfere da reconstrucao para a vocal real
+  (R16/R17) e, no harness, vai na direcao errada.
+O modelo atual (lei limitada + detector de pico + LR4, comps
+calibrados em tres ancoras reais) acerta as medias de banda em
+0.57 dB — e qualquer mudanca estrutural testada piora esse acerto
+mais do que melhora os residuos de 1/3 de oitava. Os residuos
+restantes (dip 250-315 Hz -3.6/-3.8 dB, sub 50-100 Hz -2.3 a -4.0 dB,
+bump 630 Hz +1.9 dB, medios-altos +1.4/+1.8 dB, crest +3.41 dB,
+presenca +0.92 dB) sao, com a evidencia atual, INERENTES a esse
+modelo — resolve-los exigiria o DSP exato do AU, que nao esta
+disponivel. Uma proxima tentativa, se o Ricardo quiser, seria um
+detector de projeto diferente (p.ex. detector com duas constantes de
+tempo, ou RMS com janela curta), mas ela precisaria de validacao na
+vocal REAL (re-export) e tem historico forte contra (R16/R17).
+
+9. MUDANCAS DE CODIGO
+----------------------
+NENHUMA no codigo de producao. Arquivos de trabalho (nao vao no zip):
+- r16-work/r21_harness.cpp + r21_src/ (copia do src/ com as variantes
+  — modos de crossover, knee extra, blend peak/RMS; LR4 validado
+  byte-identico ao harness R18).
+- r16-work/r21_measure.py (re-medicao 0.3.32), r21_variants.py,
+  r21_opt_bw1.py, r21_knee_atk.py, r21_d2.py, r21_dip... (diagnosticos).
+- r16-work/r21_*.f32 (saidas dos harnesses).
+A arvore de producao (~/workspace/daw/src/ASH45-TESTE/) NAO foi
+tocada: sem *.r21.orig, sem bump de versao (continua 0.3.32), sem
+rebuild do .app, sem zips. Testes nao re-rodados (nada mudou no
+codigo — a suite 38/38 da 0.3.32, build-core24, continua valida).
+
+10. LIMITES HONESTOS
+---------------------
+- A conclusao "nada passa" e baseada no harness + reconstrucao com
+  correcao de transferencia (F medido em tres ancoras reais) e nas
+  evidencias reais das rodadas 16/17 (detectores lentos) e 20
+  (attack). Uma variante so seria validada de verdade com o re-export
+  do Ricardo — mas nenhuma variante chegou perto o suficiente dos
+  criterios para justificar pedir esse re-export.
+- O enigma "comp = 0 no arquivo" continua ABERTO.
+- Binario macOS NUNCA executado aqui; build de GUI no Windows NAO
+  validado no MSVC.
+- O sub profundo (50-100 Hz) esta em -63 a -65 dBFS absolutos — muito
+  quieto; parte do residuo de -4 dB pode ter contribuicao do codec
+  MP3 (ambos os arquivos passaram pelo mesmo encoder Shine 320 kbps),
+  embora o gradiente suave (-4.0/-3.7/-3.2/-2.3 dB) indique efeito
+  sistematico de DSP, nao ruido aleatorio.

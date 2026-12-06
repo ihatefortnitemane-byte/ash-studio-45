@@ -1,0 +1,162 @@
+ASH45-PATCH-NOTES-ROUND24.txt — Round 24 (INVESTIGATION, NO BUILD SHIPPED)
+================================================================================
+Date: 2026-12-06. Goal: replicate the Apple AUMultibandCompressor's filterbank
++ static gain law in the native Ash Multiband, from Ricardo's black-box
+measurements (AU test-signal exports). BASELINE: stable 0.3.32 (NOT 0.3.33).
+Result: the bank + law are HARNESS-VALIDATED on test signals, but BOTH paths
+regress the real vocal on prediction. 0.3.32 REMAINS the best version.
+NO 0.3.34 build was produced (no .app, no source zip, no version bump).
+The production tree was left untouched at 0.3.32.
+
+GROUND TRUTH (re-derived from the WAVs, r16-work/r24/r24_measure.py)
+- AU exports delayed exactly 256 samples (5.80 ms) vs inputs; compensated.
+- File 01 summed response (dB): 50 -0.02, 100 -0.25, 200 -2.37, 250 -2.56,
+  315 -2.12, 400 -1.87, 500 -2.20, 630 -3.44, 800 -5.62, 1000 -5.70,
+  2000 -1.83, 3150 -2.49, 4000 -2.33, 5000 -1.31, 8000 -0.17, 10000 -0.05,
+  16000 -0.00. (Native LR4 sums flat.)
+- File 03 law (GR dB, levels -70..-10): B1 0.22/0.64/3.99/9.85/16.03/21.86/
+  28.66; B2 2.14/2.16/2.77/7.34/17.09/25.92/29.54; B3 1.80/1.80/1.81/3.26/
+  9.04/18.77/29.57; B4 0.16/0.16/0.16/1.11/5.20/11.56/19.02. Filter gain at
+  band centers (file 03 -70 row): B1 -0.22, B2 -2.14, B3 -1.80, B4 -0.16.
+- File 04 compression GR(f) at -30 dBFS (after filter correction): 100 Hz
+  15.80, 150 11.84, 200 9.35, 250 9.45, 315 10.87, 400 13.11, 500 14.95,
+  630 11.85, 800 5.88, 1500 6.76, 2000 7.24, 2500 6.74, 3150 4.99, 4000 3.68.
+- Real-vocal AU targets: GRs B1 14.13, B2 18.75, B3 14.60, B4 7.73 dB;
+  overall RMS -31.86, crest 22.73, centroid 2911 Hz. 0.3.32 real: total GR
+  error 0.57 dB, overall -31.92, band shares within +/-0.5 dB, air +0.02 dB.
+
+FITTED FILTERBANK — staggered LR4 (r24_fit.py / r24_fit2.py / r24_bankfit.py)
+- No standard Butterworth/LR crossover reproduces the AU's summed response
+  (odd orders sum flat, even orders notch at fc or peak +3 dB; LR4 is flat).
+  The AU needs a STAGGERED crossover (independent LP/HP cutoffs per edge,
+  creating gaps at the crossovers). A pre-EQ correction was rejected: it would
+  give the INVERSE GR(f) pattern (GR dips where the response dips; the AU's GR
+  peaks where its response dips), so the band filters themselves must be shaped.
+- Winner (joint fit of file 01 + file 04, LR4 = 2 cascaded Q=0.7071 biquads
+  per edge — the native's existing topology, just independent cutoffs):
+  cutoffs [221, 282, 751, 1290, 4086, 5058] Hz (analog fit), then re-fit in the
+  harness (digital RBJ biquads, bilinear warping) by coordinate descent on
+  file 01: FINAL [221, 282, 789, 1290, 4290, 5058] Hz.
+  Ratios vs nominal (200/900/4000): LP1 1.105, HP2 1.410, LP2 0.877,
+  HP3 1.433, LP3 1.073, HP4 1.265. Gaps: 221-282, 789-1290, 4290-5058 Hz.
+- Harness validation (r24_eval.py, staggered LR4 + table law):
+  file 01: rms 0.47 dB, max 1.28 dB (worst 3150 Hz +1.25 — the LR4's
+  crossover dip is too narrow to match the AU's broad shallow dip; the
+  coordinate descent could not reduce it by moving cutoffs alone).
+  file 02 (compressed sweep): rms 0.70, max 1.73 dB.
+  file 04 (GR(f)): rms 0.69, max 1.20 dB.
+  file 03 (law): rms 1.62, max 5.32 dB — see the leakage note below.
+
+FITTED GAIN LAW — per-band piecewise-linear table (r24_fit.py, r24_probe.cpp)
+- The law is NOT the limited law (GR/over rises with over, soft-knee-like,
+  approaching ~0.45-0.7 depending on band; does not saturate at headroom).
+  The bands have genuinely different law shapes (not one universal function).
+- Table (probe-based over -> GR), knots indexed by the DETECTOR's actual
+  steady-state reading (r24_probe: the native's one-pole peak detector reads
+  a steady sine at ~2.8 dB below its peak — the droop — so the table built
+  from over_peak under-compressed by up to 7 dB; the probe-based table
+  absorbs the droop by construction):
+  B1 over: -4.25, 5.75, 15.75, 25.75, 35.75, 45.75, 55.75
+     GR:   0.00, 0.42, 3.77, 9.63, 15.81, 21.64, 28.44
+  B2 over: -21.22, -11.22, -1.22, 8.78, 18.78, 28.78, 38.78
+     GR:   0.00, 0.02, 0.63, 5.20, 14.95, 23.78, 27.40
+  B3 over: -23.28, -13.28, -3.28, 6.72, 16.72, 26.72, 36.72
+     GR:   0.00, 0.00, 0.01, 1.46, 7.24, 16.97, 27.77
+  B4 over: -21.94, -11.94, -1.94, 8.06, 18.06, 28.06, 38.06
+     GR:   0.00, 0.00, 0.00, 0.95, 5.04, 11.40, 18.86
+  Extrapolation above the last knot uses the last segment's slope (capped
+  at GR 45 dB in the harness).
+- PROOF the table is correct as a static law: the probe (r24_probe, lawMode
+  1) shows the DSP's mean applied GR EQUALS the table's GR at the probe over
+  exactly (e.g. 2000 Hz -10 dBFS: B3 mean GR -27.77 dB = table value).
+- FILE-03 TOTAL-GR RESIDUAL IS A BANK LEAKAGE ARTIFACT, not a law error:
+  at 2000 Hz / -10 dBFS the native's B2/B4 leak into the summed output
+  (B2 -34 dB, B4 -32 dB at 2000 Hz, barely compressed) and add
+  constructively with B3's heavily compressed output, making the measured
+  total GR 24.45 dB instead of the B3-only 29.27 dB (a 4.82 dB gap,
+  verified analytically: phasor sum 0.0599 = measured 10^(-24.45/20)).
+  The AU does not have this leakage (its filters are steeper, or its
+  phases cancel). A steeper bank (LR6) was tested in Python: it fits file
+  01/04 about as well as LR4 but reduces B2's leakage at 2000 Hz to -44 dB;
+  B4's leakage remains -25 dB (its HP edge is close to 2000 Hz). Not adopted
+  (see the vocal verdict — the bank is not the binding constraint).
+
+VOCAL PREDICTION — PATH 1: TABLE LAW + STAGGERED BANK (REGRESSION)
+- Harness on the R18 dry vocal (r18_dry.f32): per-band GRs 23.74/29.31/
+  25.08/10.85 dB (reference-dry definition). Predicted real GRs via the
+  R20 transfer factors F (1.34/1.19/1.08/0.87): 15.51/21.78/19.90/13.19 dB
+  vs AU targets 14.13/18.75/14.60/7.73. TOTAL GR ERROR ~15.2 dB
+  (0.3.32: 0.57 dB). Predicted overall level ~-36.4 dBFS (AU -31.86,
+  ~-4.5 dB too quiet). The table law, calibrated on steady sines, does NOT
+  transfer to the dynamic vocal: the peak detector reads the vocal's peaks
+  (12-15 dB above RMS per band), the table is steep at high over, so it
+  over-compresses. Same lesson as R15/R16 (sine-harness calibration does
+  not transfer to the real vocal). The F factors for a steep law are
+  unreliable (they were measured for the limited law). DO NOT SHIP.
+
+VOCAL PREDICTION — PATH 2: STAGGERED BANK + LIMITED LAW, COMPS RECALIBRATED
+- Comps recalibrated by coordinate descent on the harness (r24_cal.py),
+  same F-factor method as R19/R20 (F from the 0.3.32 LR4 anchor:
+  1.53/1.35/1.26/0.82), starting from [18.5, 21.6, 11.2, 9.7]:
+  FINAL COMPS [18.0, 22.1, 12.7, 9.7].
+  Predicted real GRs [14.08, 18.75, 14.66, 7.93] vs targets
+  [14.13, 18.75, 14.60, 7.73] — TOTAL GR ERROR 0.32 dB (better than
+  0.3.32's 0.57 dB). Predicted overall level -32.46 dBFS (AU -31.86,
+  -0.60 dB — marginally outside the +/-0.5 dB criterion).
+- BUT the 1/3-octave spectrum (r24_spec.py; delta method: new harness minus
+  0.3.32 harness on the same recon, applied to the real 0.3.32 vocal):
+  the 250-315 Hz dip IMPROVES (-3.65 -> -1.38, -3.83 -> -1.06 dB) and the
+  deep sub improves slightly (50 Hz -4.00 -> -3.56), BUT NEW residuals
+  appear: 400 Hz +1.58, 500 Hz +1.91, 800 Hz -1.57, 1000 Hz -3.07,
+  1250 Hz -1.50, 5000 Hz -1.97, 6300 Hz -1.21 dB; air 10-16k -0.99 dB
+  (was -0.03, now outside +/-0.5 dB — the R20 "brilho" degrades);
+  highs 4-16k -1.03 dB; presence 2-5k +1.47 dB (was +0.88).
+  Total 1/3-octave abs deviation WORSENS 33.63 -> 38.69 dB.
+  This FAILS criterion (b) (new residuals > 1 dB beyond 0.3.32's).
+  The staggered bank trades the dip for new holes at 800-1000 Hz and
+  bumps at 400-500 Hz: the AU's GR(f) pattern compensates for its
+  filterbank's dips in a way the native's does not (the file-04 GR(f)
+  fit, rms 0.69 dB on tones, is not tight enough — its errors amplify
+  to 2-3 dB on the vocal). DO NOT SHIP.
+
+OTHER FINDINGS
+- The table-law inversion for the dry vocal is ILL-CONDITIONED and was
+  abandoned: the AU's law slope approaches/exceeds 1 at high over (B3's
+  last segment slope 1.08 — the output falls as the input rises), so the
+  dry level cannot be recovered from the output level (the bisection
+  diverged to GR = 45 dB, giving absurd dry RMS values). The R18
+  limited-law reconstruction (r18_dry.f32) remains the dry reference.
+  (r24_recon.cpp kept in r24/ for the record; its output r24_dry.f32 was
+  deleted as garbage.)
+- The -SECO dry control export is STILL MISSING (requested 2026-12-06
+  ~00:40 PST). The filterbank findings should be re-checked against SECO
+  when it arrives (the export path is assumed transparent; the measurements
+  are self-consistent, file 02 vs file 04 agree within ~0.3 dB).
+- The AU's individual band gains/phases are UNDERDETERMINED by the
+  black-box measurements (file 01 gives only the summed response; file 04
+  gives GR(f) at one level). A true fix for the dip without new residuals
+  would need the AU's per-band responses, which cannot be measured without
+  the dry signal through each band separately (or a different test design).
+
+FILES (all under ~/workspace/daw/r16-work/r24/)
+- r24_measure.py (re-derives the AU numbers), r24_fit.py / r24_fit2.py
+  (Python bank+law fits), r24_src/ (harness Engine.hpp copy: staggered
+  bank + table law + probe globals), r24_harness.cpp (driver, bank/law/
+  comp overrides), r24_probe.cpp (detector probe), r24_bankfit.cpp +
+  r24_bankfit.py (harness-side cutoff re-fit), r24_eval.py (file 01-04
+  harness-vs-AU), r24_recon.cpp (abandoned table-law inversion),
+  r24_vocal.py (per-band GRs on the recon), r24_cal.py (comp calibration),
+  r24_spec.py (1/3-octave vocal prediction), this notes file.
+- Key intermediates: in_*.f32 (test-signal inputs), out_*.f32 (harness
+  outputs), out_dry_032.f32 / out_dry_new.f32 / out_dry_bank1_lim.f32 /
+  out_cal.f32 (harness on r18_dry.f32), bankfit_result.json.
+
+VERDICT
+- 0.3.32 remains the best version (total GR error 0.57 dB, brilho within
+  +/-0.1 dB). Round 24's bank + law are validated on test signals but do
+  not improve the vocal. No 0.3.34 build, no version bump, production tree
+  untouched. If Ricardo wants to HEAR the staggered bank anyway, a 0.3.34
+  experimental build (bank + limited law, comps [18.0, 22.1, 12.7, 9.7])
+  can be made on request — with the honest caveat that the prediction says
+  it trades the 250-315 Hz dip for new problems at 400-500 Hz and
+  800-1000 Hz and ~1 dB less air.

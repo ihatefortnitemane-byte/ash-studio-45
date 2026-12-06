@@ -1,0 +1,151 @@
+# ASH Studio 45 — Notas da Rodada 12 (v0.3.24)
+
+Data: 2026-12-05. Base: v0.3.23 (Round 11).
+Objetivo: um compressor multibanda NATIVO modelado no AUMultibandCompressor da
+Apple, para as stacks vocais estilo Lil Peep do Ricardo soarem igual no
+Windows/Linux/macOS sem precisar do AU — e mais leve que hospedar 7 AUs por
+faixa (ajuda o teto de 3 layers do Round 11).
+
+## O que foi construido: "Ash Multiband" (FX nativo #23)
+
+O DAW JA TINHA um Multiband nativo (FX::Multiband), mas com outro modelo
+(threshold + ratio, split por 1-pole, sem pre/post gain). Ele foi REESCRITO
+no modelo do AU — nao duplicado. O nome no menu virou "Ash Multiband" para
+distinguir do AU "Multiband Compressor" na lista de plugins.
+
+## Modelo de parametros (patente US 7,813,825 + guia da Apple)
+
+- 4 bandas, 3 crossovers. Por banda: Threshold (dB, -60..0), Headroom (dB,
+  0..40), Comp Amount = reducao maxima (dB, 0..20), EQ/makeup (dB, -24..24).
+- Global: Attack (ms, 1..100), Release (ms, 5..1000), Pre-Gain (dB, -24..24),
+  Post-Gain (dB, -24..24).
+- Lei de ganho por banda: nenhuma reducao abaixo do threshold; reducao CHEIA
+  (= comp amount) acima de threshold+headroom; interpolacao LINEAR EM dB
+  entre os dois (o headroom e o "joelho" do AU). Attack/release suavizam o
+  ganho por banda (um par global, como no AU). Deteccao LIGADA em estereo
+  (max(L,R) por banda, mesmo ganho nos dois canais).
+- UI (FXEditor): seletor de banda (1-4) + 9 knobs Neon: Threshold, Headroom,
+  Comp Amount, EQ, Crossover, Attack, Release, Pre-Gain, Post-Gain; curva de
+  transferencia redesenhada com a lei nova; botao Reset restaura a banda
+  (incl. comp amount/EQ). Menu de automacao: Threshold/Headroom/Crossover por
+  banda + Attack/Release/Pre-Gain/Post-Gain. O slider generico "amount" do
+  inspector NAO faz nada p/ o Multiband (o makeup antigo virou Post-Gain) —
+  documentado, nao reconstruido.
+- Zero latencia (sem lookahead — o AU tambem nao tem). PDC inalterado.
+  Deterministico (sem aleatoriedade, sem relogio). Tudo escalado pela taxa
+  de amostragem. Bypass pula de verdade (effectBlock retorna antes de
+  processar; chain() tambem pula).
+
+## Crossovers: Linkwitz-Riley 4a ordem (24 dB/oct)
+
+A patente e sobre a GUI e NAO diz a ordem do filtro — LR4 foi a escolha do
+brief e e o padrao de multibandas. Implementacao: 12 biquads RBJ por insert
+(3 crossovers x LP,LP,HP,HP), Q=0.7071, coeficientes com cache (so recalcula
+quando o crossover/taxa muda). CORRECAO IMPORTANTE: neste codigo type 3 =
+HIGH-PASS e type 4 = LOW-PASS (formulas RBJ em coefficients()); o plano
+inicial tinha trocado — verificado no fonte antes de escrever o codigo.
+
+LIMITACAO HONESTA DO LR4 (medida, nao e bug): a soma das 4 bandas NAO e
+exatamente plana. O LR de 2 bandas soma 1 exato; com 3 crossovers as fases
+das bandas vizinhas diferem e a soma tem uma queda de ate ~4,6% (0,4 dB)
+perto dos crossovers (pior caso medido ~1,5 kHz em 44,1 kHz). Em 50 Hz e
+12 kHz a razao e 0,9999. O isolamento de banda continua limpo (100 Hz so
+reduz a banda 1; 10 kHz so a banda 4 — testado). Na pratica, com qualquer
+compressao ativa as bandas sao somadas com ganhos diferentes de qualquer
+forma, entao a queda so existe com comp amount 0. Os testes de unidade /
+reconstrucao usam tolerancia de 6% por isso (documentado no codigo).
+
+## Preset "WILL (Lil Peep Vocals)" — id 5
+
+Tabela unica e editavel em Engine.hpp (ashMbWill + applyAshMbPreset):
+thresholds EXATOS dados pelo Ricardo em 2026-12-05: B1 -69 dB, B2 -59 dB,
+B3 -51 dB, B4 -52 dB. Crossovers ESTIMADOS da foto (~192 / ~768 / ~3.1k Hz).
+Headroom 30 dB, comp amount 12 dB, EQ 0, attack 20 ms, release 40 ms,
+pre/post 0 dB = defaults da patente (preset de fabrica "Fast and Smooth").
+PENDENTE: valores exatos de crossovers/headroom/comp/EQ/attack/release —
+o Ricardo pode mandar o print "> Details" ou o arquivo WILL.aupreset
+(~/Library/Audio/Presets/Apple/AUMultibandCompressor/WILL.aupreset); ai e so
+editar a tabela, sem reestruturar nada.
+Presets antigos reescritos no layout novo (14 floats: attack, release, pre,
+post, xover1-3, thr1-4, headroom, comp, eq): Gentle Master, Vocal Control,
+Bass Tightening + WILL. Total de presets de fabrica: 111 -> 112.
+
+ITEM ABERTO (discrepancia da foto): a curva de transferencia da foto do
+Ricardo achata a saida ~-58 dB, o que bate com uma lei NAO limitada (a
+reducao continua crescendo acima de thr+headroom). A lei implementada e a
+LIMITADA do brief (reducao maxima = comp amount acima de thr+headroom).
+Fica registrado p/ verificar contra audio seco/processado quando houver —
+se o som do WILL ficar "solto" demais no grave, a lei pode precisar de
+revisao. Nao bloqueou esta rodada.
+
+## Formato de projeto: v16 -> v17 (ASH45N17)
+
+- Escritor grava mbComp[4]/mbEq[4] apos as bandas de cada insert.
+- Leitor v17 le os campos; clamps alargados (band gain -80..24, q 0..40 —
+  precisava, porque threshold vai a -60 e headroom a 40; finite() joga
+  excecao fora do range).
+- Migracao <=v16 (testada com fixture): q antigo (ratio) -> headroom 30 dB;
+  comp amount 12 dB se o ratio antigo > 1,01, senao 0; post-gain = amount
+  antigo (makeup); amount zerado. Projetos antigos continuam abrindo e o
+  Multiband antigo soa parecido (nao identico — o modelo mudou).
+- v16 e anteriores continuam abrindo; v17 nao abre em builds antigos.
+
+## Arquivos
+
+- Engine.hpp: campos mbComp/mbEq/mbX no Insert; defaults novos; tabela WILL;
+  effectBlock Multiband reescrito (LR4 + lei AU); resetFx zera mbX;
+  automacao com os clamps novos.
+- Project.hpp: formato v17 + migracao.
+- FactoryPresets.hpp: layout 14 floats + WILL (id 5).
+- Main.cpp: params() 9 knobs, FXEditor (defaults/onValueChange/refresh/
+  reset/curva/read-lambda), submenu de automacao, fxNames "Ash Multiband",
+  layout Neon p/ >6 knobs (distribuicao uniforme), versao 0.3.24.
+- CMakeLists.txt: versao 0.3.24 + teste "multiband".
+- tests/multiband.cpp (NOVO), tests/variants.cpp (teste de unidade reescrito
+  p/ o modelo novo), tests/presets.cpp (contagem 111 -> 112),
+  tests/fixtures/old_multiband_v16.ash45n (NOVO fixture p/ migracao).
+- Backups: *.r12.orig (Engine.hpp, Main.cpp, Project.hpp,
+  FactoryPresets.hpp, CMakeLists.txt, tests/variants.cpp, tests/presets.cpp).
+- Dois erros de build pegos no caminho (licao): comentario `//` no meio de
+  linha minificada engole o resto da linha — em Engine.hpp (struct Insert) e
+  em FactoryPresets.hpp (funcao factory). Trocados por `/* */`.
+
+## Verificacao
+
+- Core tests: 38/38 PASSAM (fresh build -DASH_CORE_ONLY=ON,
+  /tmp/ash45-core14, ctest 5,4 s). 37 antigos + 1 novo (native_multiband).
+- native_multiband (a)-(j): (a) unidade comp 0 (magnitude <= 6%, GR exato 0,
+  9 frequencias); (b) isolamento (100 Hz -> so banda 1, -2,55 dB; 10 kHz ->
+  so banda 4, -2,59 dB); (c) lei de ganho (sinal constante: -60 dB -> 0,
+  -30 dB -> -5,00 dB, -10 dB -> -10 dB; seno 100 Hz a -30 dB -> -3,40 dB,
+  porque o envelope com attack 20 ms le ~0,68x o pico de um seno de 10 ms —
+  comportamento correto); (d) reconstrucao banda larga (razao 0,988);
+  (e) balistica (2 ms -> 0; 20 ms -> -0,62; regime -> -1,73; off+2 ms ->
+  -1,75; off+40 ms -> -0,12; off+400 ms -> 0 dB); (f) determinismo
+  bit-identico (preset WILL, blocos de 512); (g) bypass bit-identico a
+  entrada; (h) WILL (thresholds/crossovers/globais + factoryInsert id 5);
+  (i) roundtrip v17; (j) migracao v16 -> v17 (headroom 30, comp 12,
+  post-gain 3).
+- .app macOS via osxcross: BUILD OK. Verificado: Mach-O 64-bit x86_64;
+  LC_VERSION_MIN_MACOSX 10.13, sdk 11.3; bundle id com.ashstudio45.ash45;
+  versao 0.3.24 (Info.plist + binario); AudioUnit.framework linkado + 50
+  simbolos AudioUnitPluginFormat; strings "Ash Multiband" e
+  "WILL (Lil Peep Vocals)" presentes; bit executavel; 14 MB.
+- Main.cpp compila OK no osxcross (o build do .app e a verificacao GUI;
+  o build Linux GUI nao foi repetido nesta rodada — nada mudou no caminho
+  Linux desde o R11, que passou).
+
+## Limites honestos
+
+- NAO pode ser bit-identico ao plugin da Apple: o DSP dela e fechado. A
+  correspondencia e por modelo de parametros + comportamento (lei de ganho,
+  crossovers LR4, deteccao ligada). O ouvido do Ricardo no Hackintosh
+  decide se o WILL soa igual — ele precisa testar com as vocais dele.
+- Nenhum audio/GUI executado aqui; o binario macOS nunca roda neste VM
+  Linux. O Ricardo testa no Hackintosh.
+- Windows GUI build continua NAO validado no MSVC.
+- Valores exatos do WILL (crossovers/headroom/comp/EQ/attack/release)
+  ainda pendentes (ver acima).
+- A curva da foto (item aberto) pode indicar lei nao limitada — a verificar
+  com audio real se o WILL nao soar certo.
+- Versao: 0.3.23 -> 0.3.24 (CMakeLists.txt + Main.cpp).

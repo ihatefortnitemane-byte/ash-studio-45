@@ -66,7 +66,7 @@ public:
   return read_.load(std::memory_order_acquire) == write_.load(std::memory_order_acquire);
  }
 };
-inline double db(double d){return std::pow(10.,d/20.);}
+inline double db(double d){return std::exp(d*0.11512925464970229);} // ln(10)/20: == pow(10,d/20) a ~1e-15, ~5x mais rapido (R11: db() era chamado por amostra)
 // Audio de clipe com copy-on-write: copiar um Clip (snapshot de undo, exportacao, duplicar) so copia um
 // ponteiro; os milhoes de amostras sao compartilhados e so duplicados quando alguem EDITA o clipe.
 // Leitura (size/[]/data/begin/end) nunca copia. Qualquer escrita deve passar por mut() ou pelos
@@ -138,15 +138,129 @@ struct ExternalProcessor {
  virtual std::string parameterName(int) const { return {}; }
  virtual void setParameterNormalized(int,double) {}
 };
-struct Insert {FX type=FX::Empty; double amount=0, env=0; bool bypass=false; std::array<double,4> p{}; std::array<Band,8> bands{}; int soloBand=-1; int presetId=1; std::vector<double> dl,dr; std::vector<float> aux; size_t cursor=0; double phase=0,lowL=0,lowR=0,gr=0,heldL=0,heldR=0; std::array<double,4> revL{},revR{},revFbL{},revFbR{};std::array<size_t,4> revDelayL{},revDelayR{};double revDamp=.2;std::vector<double> spectrum; size_t spectrumPos=0; double spectrumRate=44100; std::array<double,4> mbEnv{},mbGR{}; std::array<std::array<double,2>,3> mbLow{}; double pitchRatio=1,pitchTarget=1,pitchHz=0,pitchPhase=.25,pitchConfidence=0,pitchMix=0; size_t pitchCount=0,pitchHold=0; bool pitchBusy=false; size_t pitchDecCount=0,pitchSince=0,pitchAccN=0,pitchLag=0; double pitchAcc=0; AshTuneSlot tune; std::string externalDescription,externalName; std::vector<uint8_t> externalState; std::shared_ptr<ExternalProcessor> external; bool occupied() const {return type!=FX::Empty||!externalDescription.empty();}};
+struct AshMbPostEq { double hz, gain, q; };
+// R25: CORRECAO CIRURGICA (post-EQ) — 6 peaking biquads (type 0) aplicados a
+// SAIDA somada do multiband, DEPOIS da compressao e ANTES do post-gain. Corrige
+// a resposta SISTEMATICA do nativo vs o AU, calibrada na vocal REAL (ancora
+// 0.3.32): dip 250-315 Hz -3,65/-3,83 dB, sub 50 Hz -4,00 dB, 630 Hz +1,87 dB,
+// 2500-3150 Hz +1,39/+1,78 dB. Medido DIRETAMENTE na vocal real (EQ aplicado
+// ao ash32_real.wav): dip -> +0,03/-0,30 dB; sub 50 Hz -> -1,80 dB; 630 Hz ->
+// +0,53 dB; 2500/3150 Hz -> +0,39/+0,66 dB; desvio total 1/3-oitava 33,66 ->
+// 11,07 dB; SEM novos residuos; GR total 0,56 -> 0,80 dB; geral -31,87 (AU
+// -31,86); air -0,06; crest 26,34 (+0,20 dB vs 0.3.32). Aplica-se a TODOS os
+// presets (propriedade do DSP nativo, nao do WILL). O LR6 foi avaliado e
+// REJEITADO no R25 (piora o dip p/ -5,27 dB e o GR p/ 1,00 dB). Detalhes e
+// numeros em ASH45-PATCH-NOTES-ROUND25.txt. Editar so esta tabela.
+// R26: + 6a banda (180 Hz -1,20 dB Q 3,0) — corta a saia do boost de 280 Hz
+// em 160-200 Hz (+1,46/+1,32 dB no trecho alto do 0.3.35, +0,89/+0,85 dB na
+// musica inteira). Medido diretamente na vocal real (EQ aplicado ao
+// ash35_real.wav e ao ash32_real.wav): saia -> +0,70/+0,52 dB (trecho) e
+// +0,14/+0,12 dB (musica); GR total 0,80 -> 0,28 dB (musica); desvio total
+// 11,07 -> 9,88 dB; dip preservado (-0,18/-0,41 dB); sub preservado (-1,81 dB).
+// Os comps por banda NAO mudaram (o aumento de B1 +0,9 dB e o corte de B4
+// foram avaliados e REJEITADOS no R26: B1 +0,9 cria residuos novos em
+// 80/100 Hz e piora o desvio total; B4 -0,5/-1,0 melhora o trecho alto mas
+// quebra a musica inteira — GR total 1,09/1,49 dB e air/highs +0,34/+0,74 dB).
+// Detalhes em ASH45-PATCH-NOTES-ROUND26.txt.
+inline constexpr AshMbPostEq ashMbPostEq[6]{
+ {65, 4.90, 2.5},   // sub profundo (50-100 Hz): estreito p/ nao levantar 125-200 Hz
+ {280, 4.10, 1.5},  // dip 250-315 Hz
+ {700, -2.30, 1.5}, // bump 630/800 Hz
+ {2800, -1.60, 1.5},// medios-altos 2500-3150 Hz
+ {1500, 1.00, 1.0}, // preenche 1000-2000 Hz (saia dos cortes vizinhos)
+ {180, -1.20, 3.0}, // R26: saia do boost de 280 Hz em 160-200 Hz (estreito p/ nao tocar o dip nem 100 Hz)
+};
+struct Insert {FX type=FX::Empty; double amount=0, env=0; bool bypass=false; std::array<double,4> p{}; std::array<Band,8> bands{}; int soloBand=-1; int presetId=1; std::vector<double> dl,dr; std::vector<float> aux; size_t cursor=0; double phase=0,lowL=0,lowR=0,gr=0,heldL=0,heldR=0; std::array<double,4> revL{},revR{},revFbL{},revFbR{};std::array<size_t,4> revDelayL{},revDelayR{};double revDamp=.2;std::vector<double> spectrum; size_t spectrumPos=0; double spectrumRate=44100; std::array<double,4> mbEnv{},mbGR{}; /* R18: detector de PICO (R12) — mbEnv e o envelope de pico por banda; o estado do detector RMS por janela do R17 (mbPowHist/mbPowIdx/mbPowSum) e do RMS one-pole do R16 (mbEnv2) foi removido */ std::array<std::array<double,2>,3> mbLow{}; std::array<double,4> mbComp{},mbEq{}; std::array<Band,12> mbX{}; /* Ash Multiband (R12): comp amount / EQ por banda + 12 biquads LR4 (3 crossovers x LP,LP,HP,HP; type 4=LP, 3=HP) */ std::array<Band,6> mbPostEq{}; /* R25/R26: 6 peaking biquads (type 0) da correcao cirurgica — ver ashMbPostEq */ double pitchRatio=1,pitchTarget=1,pitchHz=0,pitchPhase=.25,pitchConfidence=0,pitchMix=0; size_t pitchCount=0,pitchHold=0; bool pitchBusy=false; size_t pitchDecCount=0,pitchSince=0,pitchAccN=0,pitchLag=0; double pitchAcc=0; AshTuneSlot tune; std::string externalDescription,externalName; std::vector<uint8_t> externalState; std::shared_ptr<ExternalProcessor> external; bool occupied() const {return type!=FX::Empty||!externalDescription.empty();}};
 inline Insert makeInsert(FX type){Insert f;f.type=type;switch(type){case FX::Compressor:f.amount=-24;f.p={4,10,120,0};break;case FX::SoftClipper:f.p={-1,65,0,0};break;case FX::Limiter:f.p={-1,80,0,0};break;case FX::Saturation:f.amount=3;break;case FX::EQ:{double hz[]={60,120,250,500,1000,2500,6000,12000};for(int i=0;i<8;i++)f.bands[i].hz=hz[i];f.spectrum.assign(1024,0.0);break;}case FX::Echo:f.amount=250;f.p={30,25,0,0};break;case FX::Gate:f.amount=-45;f.p={100,5,0,0};break;case FX::Reverb:f.amount=1.7;f.p={20,25,0,0};break;case FX::Chorus:f.amount=.8;f.p={8,35,0,0};break;case FX::DeEsser:f.amount=6500;f.p={-24,50,0,0};break;
 case FX::StereoWidth:f.amount=100;break;case FX::Tremolo:f.amount=4;f.p={50,100,0,0};break;case FX::AutoPan:f.amount=.5;f.p={60,0,0,0};break;case FX::Bitcrusher:f.amount=12;f.p={2,50,0,0};break;case FX::Cassette:f.amount=4;f.p={6500,20,40,0};break;case FX::BassEnhancer:f.amount=120;f.p={3,0,0,0};break;case FX::VocalEnhancer:f.amount=3000;f.p={3,20,0,0};break;case FX::TiltEQ:f.amount=1000;f.p={0,0,0,0};break;
 case FX::OptoCompressor:f.amount=-22;f.p={3,25,220,2};break;case FX::FETCompressor:f.amount=-22;f.p={4,2,70,2};break;case FX::VCACompressor:f.amount=-18;f.p={2,15,100,0};break;
-case FX::Multiband:{f.amount=0;f.p={12,120,0,0};double hz[]={120,1000,5000,12000};for(int i=0;i<4;i++){f.bands[i].hz=hz[i];f.bands[i].gain=-18;f.bands[i].q=2;}break;}
+case FX::Multiband:{f.amount=0;f.p={20,40,0,0};double hz[]={200,1000,5000,12000};for(int i=0;i<4;i++){f.bands[i].hz=hz[i];f.bands[i].gain=-18;f.bands[i].q=30;f.mbComp[i]=6;f.mbEq[i]=0;}for(int k=0;k<12;k++){f.mbX[k].q=0.7071067811865476;f.mbX[k].type=(k%4<2)?4:3;}for(int k=0;k<6;k++){f.mbPostEq[k].hz=ashMbPostEq[k].hz;f.mbPostEq[k].gain=ashMbPostEq[k].gain;f.mbPostEq[k].q=ashMbPostEq[k].q;f.mbPostEq[k].type=0;}break;}
 case FX::PitchCorrection:f.amount=75;f.p={45,0,0,35};break;
 case FX::PlateReverb:f.amount=1.8;f.p={30,22,0,0};break;case FX::HallReverb:f.amount=3.2;f.p={35,28,0,0};break;
 case FX::PingPong:f.amount=375;f.p={40,30,0,0};break;case FX::TapeDelay:f.amount=280;f.p={35,30,0,0};break;case FX::Flanger:f.amount=.4;f.p={3,35,0,0};break;
 case FX::TubeDrive:f.amount=4;f.p={50,0,0,0};break;case FX::ConsoleEQ:f.amount=2;f.p={0,-1,0,0};break;case FX::PitchShift:f.amount=0;f.p={100,0,0,0};f.dl.resize(65536);f.dr.resize(65536);break;default:break;}if(type==FX::PitchCorrection){f.dl.resize(65536);f.dr.resize(65536);f.aux.resize(4352);f.tune.dsp=std::make_unique<AshTune45>();f.tune.dsp->prepare(44100.0);}if(type==FX::Echo||reverbModel(type)||type==FX::Chorus||type==FX::PingPong||type==FX::TapeDelay||type==FX::Flanger){f.dl.resize(384001);f.dr.resize(384001);}return f;}
+// ---- Ash Multiband: preset "WILL" (Round 13) ---------------------------------
+// Preset do AUMultibandCompressor da Apple que o Ricardo usa nas vocais estilo
+// Lil Peep (GarageBand, preset "WILL"). Valores EXATOS decodificados do arquivo
+// WILL.aupreset (~/Library/Audio/Presets/Apple/AUMultibandCompressor/WILL.aupreset):
+// plist XML com um blob "data" de 31 pares (UInt32 id, Float32 valor), big-endian.
+// Ids AU: 0 pre-gain, 1 post-gain, 2-4 crossovers, 5-8 thresholds, 9-12 headroom,
+// 13 attack (s), 14 release (s), 15-18 comp amount, 19-22 EQ (ausentes = 0 dB);
+// ids 1000-4000 = 0 e 5000-12000 = -120 dB sao estado interno, inertes.
+// B2 = -53.97 dB (o Ricardo lembrava -59 de memoria; o arquivo vence).
+// Comp amount: o arquivo WILL.aupreset traz 0 em TODAS as bandas — e o R13
+// concluiu dai que a lei NAO era limitada pelo comp. A medicao A/B na vocal
+// REAL (0.3.24-0.3.29) PROVOU o contrario: a lei limitada do R12 (GR maxima =
+// comp) foi a mais proxima do AU em TODAS as metricas (erro total de GR 12,2 dB
+// vs 18,8/19,1/26,5 dB das leis nao limitadas), e comp = 0 na lei limitada
+// daria GR = 0 — nenhuma compressao — o que o AU claramente nao faz. O valor
+// 0 do arquivo pode significar "default" ou a lei do AU pode nao ser a lei
+// limitada; o que vale e a medicao. Por isso o comp aqui NAO e o valor do
+// arquivo: e um parametro de CALIBRACAO da lei, por banda, ajustado pela
+// ancora 0.3.24 (lei limitada, comp 12, detector de pico) + otimizacao
+// conjunta nas medicoes A/B reais: R18 deu B1 12,8 / B2 21,6 / B3 14,2 /
+// B4 11,5 dB (erro total previsto 0,33 dB), mas a vocal REAL com o 0.3.30
+// mediu GRs 9,42/16,24/13,77/8,60 dB (erro total 8,92 dB) — a reconstrucao
+// superestima o GR por um fator medido de 1,51/1,15/1,06/0,91 por banda.
+// R19 recalibra A PARTIR DA ANCORA 0.3.30 (GR escala ~linearmente com o
+// comp na lei limitada) + otimizacao conjunta com os fatores de
+// transferencia aplicados: B1 20,7 / B2 25,4 / B3 15,1 / B4 10,8 dB
+// (erro total previsto, corrigido, 0,33 dB; niveis de saida -42,11/-37,73/
+// -35,52/-38,65 vs AU -42,09/-37,81/-35,54/-38,44; GRs previstos 14,15/
+// 18,67/14,58/7,94 vs AU 14,13/18,75/14,60/7,73). A vocal REAL com o 0.3.31
+// mediu GRs 15,97/18,10/14,35/8,27 dB (erro total 3,28 dB — B1 passou 1,84 dB
+// do alvo; o fator de transferencia 1,51 estava um pouco agressivo). R20
+// recalibra A PARTIR DAS DUAS ANCORAS REAIS (0.3.30: comps 12,8/21,6/14,2/
+// 11,5 -> GRs 9,42/16,24/13,77/8,60; 0.3.31: comps 20,7/25,4/15,1/10,8 ->
+// GRs 15,97/18,10/14,35/8,27) + otimizacao conjunta com os fatores de
+// transferencia RE-MEDIDOS no ponto 0.3.31 (1,34/1,19/1,08/0,87 — o fator
+// depende do comp: B1 cai quando o comp sobe, o GR satura perto do cap):
+// B1 18,5 / B2 27,2 / B3 15,5 / B4 9,7 dB (erro total previsto, corrigido,
+// 0,34 dB; niveis -42,22/-37,77/-35,45/-38,36 vs AU -42,09/-37,81/-35,54/
+// -38,44; GRs previstos 14,26/18,71/14,51/7,65 vs AU 14,13/18,75/14,60/
+// 7,73; geral -31,82 vs AU -31,86). A interpolacao linear direta das duas
+// ancoras concorda (erro 0,28 dB). O usuario pode mexer no
+// knob Comp Amount por banda (0..30 dB — estendido no R19 p/ o B2 = 25,4
+// dB caber; o B2 = 27,2 dB do R20 cabe no mesmo range); estes sao o ponto
+// de partida calibrado. O enigma "comp = 0
+// no arquivo" continua ABERTO (ver ASH45-PATCH-NOTES-ROUND20.txt).
+// Headroom 30 dB, attack 20 ms, release 40 ms, pre/post 0 dB (valores do arquivo).
+// Editar so esta tabela: factoryInsert() (FactoryPresets.hpp) a aplica.
+struct AshMbPreset { double attack, release, pre, post; double xover[3]; double thr[4]; double head, comp[4], eq; }; // R18: comp POR BANDA — parametro de calibracao da lei (ver ashMbWill)
+inline constexpr AshMbPreset ashMbWill{20, 40, 0, 0, {200, 900, 4000}, {-68.91, -53.97, -51.33, -51.84}, 30, {18.5, 27.2, 15.5, 9.7}, 0};
+// (R25: a correcao cirurgica post-EQ — ashMbPostEq — esta definida antes de
+// struct Insert, acima, porque makeInsert() a usa.)
+// R18: REVERSAO das rounds 13-17. A lei NAO limitada (soft-knee, R13) + o piso
+// de threshold -53 dB (R15) + o detector RMS one-pole (R16) + o detector RMS
+// por janela 480 ms (R17) foram TODOS na direcao errada na vocal real:
+// 0.3.27/0.3.28/0.3.29 ficaram MAIS longe do AU que o 0.3.24 (erro total de GR
+// 18,8/19,1/26,5 dB vs 12,2 dB do 0.3.24). Causas, provadas pela tabela A/B:
+// (1) a vocal real tem over EFETIVO pequeno (bursts esparsos/gated): a lei nao
+// limitada GR = over^2/(over+head) e ~over^2/head em over pequeno — muito mais
+// suave que a lei limitada GR = comp*over/head (linear) — e por isso ela
+// sub-comprime B1/B2 na vocal real, apesar de GRs maiores em regime;
+// (2) detectores LENTOS leem MAIS BAIXO numa vocal esparsa (a janela de 480 ms
+// e diluida pelos gaps) e dao MENOS GR, nao mais — a janela fez o GR CAIR em
+// todas as bandas (B1 4,85 -> 2,88 dB); o detector tem que ser RAPIDO (pico);
+// (3) harness sinteticos (senos, sinais dinamicos sinteticos, pseudo-dry) NAO
+// transferem p/ a vocal real (superestimam o GR em 3-11 dB) — a calibracao
+// primaria e a tabela A/B real, em especial a ancora 0.3.24. O piso -53 dB
+// (ashMbEffThr) foi REMOVIDO: o teste de variante mostrou que ele piora B1
+// em +1,15 dB e nao ajuda nada (B2, thr -53,97, quase nao muda por estar
+// capado). O threshold efetivo volta a ser o threshold da banda, direto.
+// A lei volta a ser a LIMITADA do R12 + detector de PICO (ver o caso Multiband
+// em effectBlock). Detalhes e numeros em ASH45-PATCH-NOTES-ROUND18.txt.
+inline void applyAshMbPreset(Insert& f, const AshMbPreset& p){
+ f.p[0]=p.attack; f.p[1]=p.release; f.p[2]=p.pre; f.p[3]=p.post;
+ for(int b=0;b<3;b++) f.bands[b].hz=p.xover[b];
+ for(int b=0;b<4;b++){ f.bands[b].gain=p.thr[b]; f.bands[b].q=p.head; f.mbComp[b]=p.comp[b]; f.mbEq[b]=p.eq; }
+}
+inline std::vector<float> ashMbWillValues(){ // 17 floats no layout de preset do Multiband (ver FactoryPresets.hpp)
+ return {float(ashMbWill.attack), float(ashMbWill.release), float(ashMbWill.pre), float(ashMbWill.post),
+  float(ashMbWill.xover[0]), float(ashMbWill.xover[1]), float(ashMbWill.xover[2]),
+  float(ashMbWill.thr[0]), float(ashMbWill.thr[1]), float(ashMbWill.thr[2]), float(ashMbWill.thr[3]),
+  float(ashMbWill.head), float(ashMbWill.comp[0]), float(ashMbWill.comp[1]), float(ashMbWill.comp[2]), float(ashMbWill.comp[3]), float(ashMbWill.eq)};
+}
 // Cria/reajusta o motor A$H Tune 45 de um insert para a taxa de amostragem real
 // (chamado fora da thread de audio: ao abrir o dispositivo, carregar/duplicar etc.).
 inline int insertLatency(const Insert& f){ return (!f.bypass&&f.type==FX::PitchCorrection&&f.tune.dsp)?f.tune.dsp->latencySamples():0; }
@@ -298,7 +412,7 @@ struct MeterState {int numerator=4,denominator=4; long long bar=0; double origin
 inline const Lane* meterLane(const Track& master){for(auto& a:master.automation)if(a.target==meterTarget&&!a.points.empty())return &a;return nullptr;}
 inline MeterState meterAt(const Track& master,double base,int num,int den,double time){MeterState state{num,den,0,0};if(auto* lane=meterLane(master))for(auto p:lane->points){if(p.time>time+1e-9)break;double q=quarterBeatsAt(master,base,p.time),len=state.numerator*4./state.denominator;int id=std::clamp(int(std::round(p.value)),1,24);int nextNum=(id-1)%12+1,nextDen=id<=12?4:8;if(nextNum==state.numerator&&nextDen==state.denominator)continue;state.bar+=static_cast<long long>(std::ceil(std::max(0.,q-state.originQuarter)/len-1e-8));state.originQuarter=q;state.numerator=nextNum;state.denominator=nextDen;}return state;}
 inline double clickSample(double beat,int numerator,double bpm,int denominator){double whole=std::floor(beat+1e-8),age=(beat-whole)*60/bpm*4/denominator;if(age<0||age>=.032)return 0;bool accent=static_cast<long long>(whole)%numerator==0;return (accent?.18:.11)*std::sin(6.28318530718*(accent?1500:1050)*age)*std::exp(-age*135);}
-inline void applyAutomation(Track& t,double time){for(auto& l:t.automation){if(l.points.empty())continue;double v=automationValue(l,time);if(l.target==0||l.target==1)continue;else if(l.target>=externalParameterTargetBase&&l.target<externalParameterTargetBase+slots*externalParameterStride){int k=(l.target-externalParameterTargetBase)/externalParameterStride,p=(l.target-externalParameterTargetBase)%externalParameterStride;if(k>=0&&k<slots&&t.fx[size_t(k)].external)t.fx[size_t(k)].external->setParameterNormalized(p,v);}else if(l.target>=52&&l.target<52+slots*24){int k=(l.target-52)/24,b=(l.target-52)%24/3,j=(l.target-52)%3;if(t.fx[k].type==FX::EQ||t.fx[k].type==FX::Multiband){auto& a=t.fx[k].bands[b];if(j==0)a.hz=std::clamp(v,20.,20000.);else if(j==1)a.gain=std::clamp(v,-24.,24.);else a.q=std::clamp(v,.1,12.);}}else if(l.target>=2&&l.target<2+slots*5){int k=(l.target-2)/5,j=(l.target-2)%5;if(j==0)t.fx[k].amount=v;else t.fx[k].p[j-1]=v;}}}
+inline void applyAutomation(Track& t,double time){for(auto& l:t.automation){if(l.points.empty())continue;double v=automationValue(l,time);if(l.target==0||l.target==1)continue;else if(l.target>=externalParameterTargetBase&&l.target<externalParameterTargetBase+slots*externalParameterStride){int k=(l.target-externalParameterTargetBase)/externalParameterStride,p=(l.target-externalParameterTargetBase)%externalParameterStride;if(k>=0&&k<slots&&t.fx[size_t(k)].external)t.fx[size_t(k)].external->setParameterNormalized(p,v);}else if(l.target>=52&&l.target<52+slots*24){int k=(l.target-52)/24,b=(l.target-52)%24/3,j=(l.target-52)%3;if(t.fx[k].type==FX::EQ||t.fx[k].type==FX::Multiband){auto& a=t.fx[k].bands[b];const bool mb=t.fx[k].type==FX::Multiband;if(j==0)a.hz=std::clamp(v,20.,20000.);else if(j==1)a.gain=std::clamp(v,mb?-120.:-24.,24.);else a.q=std::clamp(v,mb?0.:.1,mb?40.:12.);}}else if(l.target>=2&&l.target<2+slots*5){int k=(l.target-2)/5,j=(l.target-2)%5;if(j==0)t.fx[k].amount=v;else t.fx[k].p[j-1]=v;}}}
 inline double channelParam(const Track& t,int target,double time){for(auto& a:t.automation)if(a.target==target&&!a.points.empty())return target==0?std::clamp(automationValue(a,time),-60.,12.):std::clamp(automationValue(a,time),-1.,1.);return target==0?t.gain:t.pan;}
 inline bool routingOrder(const std::vector<Track>& t,std::array<int,maxTracks>& order){if(t.size()>maxTracks)return false;std::array<int,maxTracks> degree{};auto edge=[&](int d){if(d<0||d>=int(t.size()))return;degree[d]++;};for(auto& x:t){edge(x.output);for(auto& s:x.sends)edge(s.dest);}int n=0;for(;n<int(t.size());++n){int k=0;while(k<int(t.size())&&degree[k]!=0)k++;if(k==int(t.size()))return false;order[n]=k;degree[k]=-1;auto dec=[&](int d){if(d>=0&&d<int(t.size()))--degree[d];};dec(t[k].output);for(auto& s:t[k].sends)dec(s.dest);}return true;}
 inline bool route( std::vector<Track>& t,int from,int dest,bool send){if(from<0||from>=int(t.size())||dest>=int(t.size())||dest==from||dest< -1||(send&&dest<0))return false;if(dest>=0&&t[dest].kind==0)return false;auto& x=t[from];int old=x.output;if(send){if(std::any_of(x.sends.begin(),x.sends.end(),[&](auto s){return s.dest==dest;}))return false;int slot=0;for(;slot<slots;++slot)if(std::none_of(x.sends.begin(),x.sends.end(),[&](auto a){return a.slot==slot;}))break;if(slot==slots)return false;x.sends.push_back({dest,-12,slot});}else x.output=dest;std::array<int,maxTracks> order{};if(routingOrder(t,order))return true;if(send)x.sends.pop_back();else x.output=old;return false;}
@@ -466,21 +580,68 @@ struct Engine {
   playhead=total>0.0?std::fmod(localBeat,total):0.0;
   return true;
  }
- void resetFx(){loudSum=loudBlock=0;loudCount=loudBlocks=0;loudN=0;lufs=-120;loudShelf=Band{};loudShelf.hz=1681.97;loudShelf.gain=4;loudShelf.q=.707;loudShelf.type=2;coefficients(loudShelf,rate);loudHP=Band{};loudHP.hz=38.135;loudHP.q=.5003;loudHP.type=3;coefficients(loudHP,rate);auto clear=[](Track& t){for(auto& f:t.fx){if(f.external)f.external->reset();f.mbEnv.fill(0);f.mbGR.fill(0);f.mbLow={};f.pitchRatio=f.pitchTarget=1;f.pitchHz=0;f.pitchPhase=.25;f.pitchConfidence=0;f.pitchMix=0;f.pitchCount=f.pitchHold=0;f.env=f.gr=f.lowL=f.lowR=f.phase=f.heldL=f.heldR=0;f.cursor=0;f.revL.fill(0);f.revR.fill(0);std::fill(f.spectrum.begin(),f.spectrum.end(),0);f.spectrumPos=0;std::fill(f.dl.begin(),f.dl.end(),0);std::fill(f.dr.begin(),f.dr.end(),0);for(auto& b:f.bands){b.z1[0]=b.z1[1]=b.z2[0]=b.z2[1]=0;}}};for(auto& t:tracks){clear(t);if(t.instrument)t.instrument->reset();}clear(master);}
- static void effect(Insert& f,double& l,double& r,double sr){if(f.bypass||f.type==FX::Empty)return;double peak=std::max(std::abs(l),std::abs(r));switch(f.type){case FX::Empty:break;
- case FX::SoftClipper:{double g=db(std::clamp(f.amount,0.,24.)),c=db(std::clamp(f.p[0],-18.,0.)),soft=std::clamp(f.p[1]/100,.05,1.);auto clip=[&](double x){x=x*g/c;return c*std::clamp((1-soft)*x+soft*std::tanh(x),-1.,1.);};l=clip(l);r=clip(r);break;}
- case FX::Saturation:{double g=db(std::clamp(f.amount,0.,24.));l=std::tanh(l*g)/std::max(1.,g*.65);r=std::tanh(r*g)/std::max(1.,g*.65);break;}
- case FX::Limiter:{double g=db(std::clamp(f.amount,0.,24.)),c=db(std::clamp(f.p[0],-18.,0.));double target=peak*g>c?1-c/std::max(peak*g,1e-8):0;double release=std::exp(-1./double(sr*.001*std::max(5.,f.p[1]>0?f.p[1]:80)));f.env=std::max(target,f.env*release);double out=g*(1-f.env);l=std::clamp(l*out,-c,c);r=std::clamp(r*out,-c,c);f.gr=20*std::log10(std::max(1e-8,1-f.env));break;}
- case FX::Compressor:case FX::OptoCompressor:case FX::FETCompressor:case FX::VCACompressor:{double a=std::exp(-1./double(sr*.001*std::max(1.,(f.type==FX::OptoCompressor?peak*peak:peak)>f.env?(f.p[1]>0?f.p[1]:10):(f.p[2]>0?f.p[2]:120))));double detector=f.type==FX::OptoCompressor?peak*peak:peak;f.env=a*f.env+(1-a)*detector;double level=f.type==FX::OptoCompressor?std::sqrt(std::max(0.,f.env)):f.env;double over=20*std::log10(std::max(level,1e-8))-f.amount,knee=f.type==FX::OptoCompressor?12.:f.type==FX::VCACompressor?6.:0.;double v=std::max(0.,over);if(knee>0&&over>-knee*.5&&over<knee*.5)v=(over+knee*.5)*(over+knee*.5)/(2*knee);f.gr=-(1-1/std::max(1.,f.p[0]>0?f.p[0]:4))*v;double g=db(f.gr+f.p[3]);l*=g;r*=g;if(f.type==FX::FETCompressor){l=std::tanh(l*1.08)/1.08;r=std::tanh(r*1.08)/1.08;}break;}
- case FX::EQ:if(!f.spectrum.empty()){f.spectrumRate=sr;f.spectrum[f.spectrumPos++%f.spectrum.size()]=(l+r)*.5;}for(int i=0;i<8;i++)if(f.soloBand<0||f.soloBand==i){l=filter(f.bands[i],l,0);r=filter(f.bands[i],r,1);}break;
- case FX::Gate:{double target=peak>=db(f.amount)?1.:0.;double a=std::exp(-1./double(sr*.001*std::max(1.,target>f.env?f.p[1]:f.p[0])));f.env=a*f.env+(1-a)*target;l*=f.env;r*=f.env;break;}
- case FX::DeEsser:{double a=1-std::exp(-6.2831853*std::min(f.amount,double(sr*.45))/double(sr));f.lowL+=a*(l-f.lowL);f.lowR+=a*(r-f.lowR);double hl=l-f.lowL,hr=r-f.lowR;double over=std::max(std::abs(hl),std::abs(hr));double target=over>db(f.p[0])?1-f.p[1]/100:1;f.env=.99*f.env+.01*target;l=f.lowL+hl*f.env;r=f.lowR+hr*f.env;break;}
- case FX::StereoWidth:{double mid=(l+r)*.5,side=(l-r)*.5*std::clamp(f.amount/100,0.,2.);l=mid+side;r=mid-side;break;}
- case FX::Tremolo:case FX::AutoPan:{double depth=std::clamp(f.p[0]/100,0.,1.),v=std::sin(f.phase);f.phase+=double(6.28318530718*std::clamp(f.amount,.05,20.)/sr);if(f.phase>=6.2831853)f.phase-=6.2831853;if(f.type==FX::Tremolo){double wet=std::clamp(f.p[1]/100,0.,1.);double g=1-wet*depth*(.5+.5*v);l*=g;r*=g;}else{l*=1-depth*std::max(0.,v);r*=1-depth*std::max(0.,-v);}break;}
- case FX::Bitcrusher:{int hold=std::clamp(int(f.p[0]),1,32);double scale=std::pow(2.,std::clamp(f.amount,4.,16.)-1);if(f.cursor++%size_t(hold)==0){f.heldL=std::round(l*scale)/scale;f.heldR=std::round(r*scale)/scale;}double m=std::clamp(f.p[1]/100,0.,1.);l+=(f.heldL-l)*m;r+=(f.heldR-r)*m;break;}
- case FX::Cassette:case FX::BassEnhancer:case FX::VocalEnhancer:case FX::TiltEQ:{double hz=f.type==FX::Cassette?f.p[0]:f.amount;double a=1-std::exp(-6.2831853*std::clamp(hz,20.,double(sr*.45))/double(sr));f.lowL+=a*(l-f.lowL);f.lowR+=a*(r-f.lowR);if(f.type==FX::Cassette){double drive=db(std::clamp(f.amount,0.,18.)),mix=std::clamp(f.p[2]/100,0.,1.),d=std::clamp(f.p[1]/100,0.,1.);auto wet=[&](double x,double low){return std::tanh(drive*(low*(1-d)+x*d))/std::max(1.,drive*.65);};l+=(wet(l,f.lowL)-l)*mix;r+=(wet(r,f.lowR)-r)*mix;}else if(f.type==FX::BassEnhancer){double g=db(f.p[0])-1;l+=f.lowL*g;r+=f.lowR*g;}else if(f.type==FX::VocalEnhancer){double g=db(f.p[0])-1,m=std::clamp(f.p[1]/100,0.,1.);l+=(l-f.lowL)*g*m;r+=(r-f.lowR)*g*m;}else{double low=db(-f.p[0]*.5),high=db(f.p[0]*.5);l=f.lowL*low+(l-f.lowL)*high;r=f.lowR*low+(r-f.lowR)*high;}break;}
- case FX::Reverb:case FX::PlateReverb:case FX::HallReverb:{if(f.dl.size()<16||f.dr.size()<16)break;size_t seg=f.dl.size()/4,at=f.cursor%seg;double wetL=0,wetR=0;double inL=l,inR=r;for(int k=0;k<4;k++){size_t offset=size_t(k)*seg;size_t dL=std::clamp(f.revDelayL[k],size_t(1),seg-1),dR=std::clamp(f.revDelayR[k],size_t(1),seg-1);double a=f.dl[offset+(at+seg-dL)%seg],b=f.dr[offset+(at+seg-dR)%seg];f.revL[k]+= (1-f.revDamp)*(a-f.revL[k]);f.revR[k]+=(1-f.revDamp)*(b-f.revR[k]);f.dl[offset+at]=inL*.85+inR*.15+f.revL[k]*f.revFbL[k];f.dr[offset+at]=inR*.85+inL*.15+f.revR[k]*f.revFbR[k];wetL+=a;wetR+=b;}f.cursor=(at+1)%seg;double m=std::clamp(f.p[1]/100,0.,1.);l=inL*(1-m)+wetL*.25*m;r=inR*(1-m)+wetR*.25*m;break;}
- case FX::Multiband:{double x[2]={l,r};double split[4][2]{};double prev=0;for(int b=0;b<3;b++){double hz=std::clamp(f.bands[b].hz,prev+10.,double(sr*.4)-(2-b)*10.);prev=hz;double a=1-std::exp(-6.2831853*hz/double(sr));for(int ch=0;ch<2;ch++){f.mbLow[b][ch]+=a*(x[ch]-f.mbLow[b][ch]);split[b][ch]=f.mbLow[b][ch];x[ch]-=split[b][ch];}}split[3][0]=x[0];split[3][1]=x[1];l=r=0;f.gr=0;for(int b=0;b<4;b++){double pk=std::max(std::abs(split[b][0]),std::abs(split[b][1]));double a=std::exp(-1./double(sr*.001*std::max(1.,pk>f.mbEnv[b]?f.p[0]:f.p[1])));f.mbEnv[b]=a*f.mbEnv[b]+(1-a)*pk;double over=std::max(0.,20*std::log10(std::max(f.mbEnv[b],1e-8))-f.bands[b].gain);f.mbGR[b]=-(1-1/std::max(1.,f.bands[b].q))*over;double g=db(f.mbGR[b]+f.amount);l+=g*split[b][0];r+=g*split[b][1];f.gr=std::min(f.gr,f.mbGR[b]);}break;}
+ void resetFx(){loudSum=loudBlock=0;loudCount=loudBlocks=0;loudN=0;lufs=-120;loudShelf=Band{};loudShelf.hz=1681.97;loudShelf.gain=4;loudShelf.q=.707;loudShelf.type=2;coefficients(loudShelf,rate);loudHP=Band{};loudHP.hz=38.135;loudHP.q=.5003;loudHP.type=3;coefficients(loudHP,rate);auto clear=[](Track& t){for(auto& f:t.fx){if(f.external)f.external->reset();f.mbEnv.fill(0);f.mbGR.fill(0);f.mbLow={};f.pitchRatio=f.pitchTarget=1;f.pitchHz=0;f.pitchPhase=.25;f.pitchConfidence=0;f.pitchMix=0;f.pitchCount=f.pitchHold=0;f.env=f.gr=f.lowL=f.lowR=f.phase=f.heldL=f.heldR=0;f.cursor=0;f.revL.fill(0);f.revR.fill(0);std::fill(f.spectrum.begin(),f.spectrum.end(),0);f.spectrumPos=0;std::fill(f.dl.begin(),f.dl.end(),0);std::fill(f.dr.begin(),f.dr.end(),0);for(auto& b:f.bands){b.z1[0]=b.z1[1]=b.z2[0]=b.z2[1]=0;}for(auto& x:f.mbX){x.z1[0]=x.z1[1]=x.z2[0]=x.z2[1]=0;}for(auto& x:f.mbPostEq){x.z1[0]=x.z1[1]=x.z2[0]=x.z2[1]=0;}}};for(auto& t:tracks){clear(t);if(t.instrument)t.instrument->reset();}clear(master);}
+ // R11: effectBlock() processa um bloco inteiro de um insert, com as constantes
+ // (db/pow/exp dos parametros) calculadas UMA vez por bloco em vez de por amostra.
+ // A matematica por amostra e identica a effect() antiga; effect() por amostra
+ // virou um wrapper (count=1) para o teste fx_individual e o overload float.
+ static void effectBlock(Insert& f,double* l,double* r,int count,double sr){if(f.bypass||f.type==FX::Empty||count<=0)return;switch(f.type){case FX::Empty:break;
+ case FX::SoftClipper:{double g=db(std::clamp(f.amount,0.,24.)),c=db(std::clamp(f.p[0],-18.,0.)),soft=std::clamp(f.p[1]/100,.05,1.);auto clip=[&](double x){x=x*g/c;return c*std::clamp((1-soft)*x+soft*std::tanh(x),-1.,1.);};for(int j=0;j<count;++j){l[j]=clip(l[j]);r[j]=clip(r[j]);}break;}
+ case FX::Saturation:{double g=db(std::clamp(f.amount,0.,24.)),den=std::max(1.,g*.65);for(int j=0;j<count;++j){l[j]=std::tanh(l[j]*g)/den;r[j]=std::tanh(r[j]*g)/den;}break;}
+ case FX::Limiter:{double g=db(std::clamp(f.amount,0.,24.)),c=db(std::clamp(f.p[0],-18.,0.)),rel=std::exp(-1./double(sr*.001*std::max(5.,f.p[1]>0?f.p[1]:80)));for(int j=0;j<count;++j){double peak=std::max(std::abs(l[j]),std::abs(r[j]));double target=peak*g>c?1-c/std::max(peak*g,1e-8):0;f.env=std::max(target,f.env*rel);double out=g*(1-f.env);l[j]=std::clamp(l[j]*out,-c,c);r[j]=std::clamp(r[j]*out,-c,c);}f.gr=20*std::log10(std::max(1e-8,1-f.env));break;}
+ case FX::Compressor:case FX::OptoCompressor:case FX::FETCompressor:case FX::VCACompressor:{double aA=std::exp(-1./double(sr*.001*std::max(1.,f.p[1]>0?f.p[1]:10))),aR=std::exp(-1./double(sr*.001*std::max(1.,f.p[2]>0?f.p[2]:120))),knee=f.type==FX::OptoCompressor?12.:f.type==FX::VCACompressor?6.:0.,ratio=1-1/std::max(1.,f.p[0]>0?f.p[0]:4);for(int j=0;j<count;++j){double peak=std::max(std::abs(l[j]),std::abs(r[j]));double det=f.type==FX::OptoCompressor?peak*peak:peak;double a=det>f.env?aA:aR;f.env=a*f.env+(1-a)*det;double level=f.type==FX::OptoCompressor?std::sqrt(std::max(0.,f.env)):f.env;double over=20*std::log10(std::max(level,1e-8))-f.amount;double v=std::max(0.,over);if(knee>0&&over>-knee*.5&&over<knee*.5)v=(over+knee*.5)*(over+knee*.5)/(2*knee);f.gr=-ratio*v;double g=db(f.gr+f.p[3]);l[j]*=g;r[j]*=g;if(f.type==FX::FETCompressor){l[j]=std::tanh(l[j]*1.08)/1.08;r[j]=std::tanh(r[j]*1.08)/1.08;}}break;}
+ case FX::EQ:{if(!f.spectrum.empty())f.spectrumRate=sr;for(int j=0;j<count;++j){if(!f.spectrum.empty())f.spectrum[f.spectrumPos++%f.spectrum.size()]=(l[j]+r[j])*.5;for(int i=0;i<8;i++)if(f.soloBand<0||f.soloBand==i){l[j]=filter(f.bands[i],l[j],0);r[j]=filter(f.bands[i],r[j],1);}}break;}
+ case FX::Gate:{double th=db(f.amount),aA=std::exp(-1./double(sr*.001*std::max(1.,f.p[1]))),aR=std::exp(-1./double(sr*.001*std::max(1.,f.p[0])));for(int j=0;j<count;++j){double peak=std::max(std::abs(l[j]),std::abs(r[j]));double target=peak>=th?1.:0.;double a=target>f.env?aA:aR;f.env=a*f.env+(1-a)*target;l[j]*=f.env;r[j]*=f.env;}break;}
+ case FX::DeEsser:{double a=1-std::exp(-6.2831853*std::min(f.amount,double(sr*.45))/double(sr)),th=db(f.p[0]),red=f.p[1]/100;for(int j=0;j<count;++j){f.lowL+=a*(l[j]-f.lowL);f.lowR+=a*(r[j]-f.lowR);double hl=l[j]-f.lowL,hr=r[j]-f.lowR;double over=std::max(std::abs(hl),std::abs(hr));double target=over>th?1-red:1;f.env=.99*f.env+.01*target;l[j]=f.lowL+hl*f.env;r[j]=f.lowR+hr*f.env;}break;}
+ case FX::StereoWidth:{double w=std::clamp(f.amount/100,0.,2.);for(int j=0;j<count;++j){double mid=(l[j]+r[j])*.5,side=(l[j]-r[j])*.5*w;l[j]=mid+side;r[j]=mid-side;}break;}
+ case FX::Tremolo:case FX::AutoPan:{double depth=std::clamp(f.p[0]/100,0.,1.),step=double(6.28318530718*std::clamp(f.amount,.05,20.)/sr),wet=std::clamp(f.p[1]/100,0.,1.);for(int j=0;j<count;++j){double v=std::sin(f.phase);f.phase+=step;if(f.phase>=6.2831853)f.phase-=6.2831853;if(f.type==FX::Tremolo){double g=1-wet*depth*(.5+.5*v);l[j]*=g;r[j]*=g;}else{l[j]*=1-depth*std::max(0.,v);r[j]*=1-depth*std::max(0.,-v);}}break;}
+ case FX::Bitcrusher:{int hold=std::clamp(int(f.p[0]),1,32);double scale=std::pow(2.,std::clamp(f.amount,4.,16.)-1),m=std::clamp(f.p[1]/100,0.,1.);for(int j=0;j<count;++j){if(f.cursor++%size_t(hold)==0){f.heldL=std::round(l[j]*scale)/scale;f.heldR=std::round(r[j]*scale)/scale;}l[j]+=(f.heldL-l[j])*m;r[j]+=(f.heldR-r[j])*m;}break;}
+ case FX::Cassette:case FX::BassEnhancer:case FX::VocalEnhancer:case FX::TiltEQ:{double hz=f.type==FX::Cassette?f.p[0]:f.amount;double a=1-std::exp(-6.2831853*std::clamp(hz,20.,double(sr*.45))/double(sr));if(f.type==FX::Cassette){double drive=db(std::clamp(f.amount,0.,18.)),mix=std::clamp(f.p[2]/100,0.,1.),d=std::clamp(f.p[1]/100,0.,1.),den=std::max(1.,drive*.65);auto wet=[&](double x,double low){return std::tanh(drive*(low*(1-d)+x*d))/den;};for(int j=0;j<count;++j){f.lowL+=a*(l[j]-f.lowL);f.lowR+=a*(r[j]-f.lowR);l[j]+=(wet(l[j],f.lowL)-l[j])*mix;r[j]+=(wet(r[j],f.lowR)-r[j])*mix;}}else if(f.type==FX::BassEnhancer){double g=db(f.p[0])-1;for(int j=0;j<count;++j){f.lowL+=a*(l[j]-f.lowL);f.lowR+=a*(r[j]-f.lowR);l[j]+=f.lowL*g;r[j]+=f.lowR*g;}}else if(f.type==FX::VocalEnhancer){double g=db(f.p[0])-1,m=std::clamp(f.p[1]/100,0.,1.);for(int j=0;j<count;++j){f.lowL+=a*(l[j]-f.lowL);f.lowR+=a*(r[j]-f.lowR);l[j]+=(l[j]-f.lowL)*g*m;r[j]+=(r[j]-f.lowR)*g*m;}}else{double low=db(-f.p[0]*.5),high=db(f.p[0]*.5);for(int j=0;j<count;++j){f.lowL+=a*(l[j]-f.lowL);f.lowR+=a*(r[j]-f.lowR);l[j]=f.lowL*low+(l[j]-f.lowL)*high;r[j]=f.lowR*low+(r[j]-f.lowR)*high;}}break;}
+ case FX::Reverb:case FX::PlateReverb:case FX::HallReverb:{if(f.dl.size()<16||f.dr.size()<16)break;size_t seg=f.dl.size()/4;double m=std::clamp(f.p[1]/100,0.,1.);for(int j=0;j<count;++j){size_t at=f.cursor%seg;double wetL=0,wetR=0;double inL=l[j],inR=r[j];for(int k=0;k<4;k++){size_t offset=size_t(k)*seg;size_t dL=std::clamp(f.revDelayL[k],size_t(1),seg-1),dR=std::clamp(f.revDelayR[k],size_t(1),seg-1);double a=f.dl[offset+(at+seg-dL)%seg],b=f.dr[offset+(at+seg-dR)%seg];f.revL[k]+=(1-f.revDamp)*(a-f.revL[k]);f.revR[k]+=(1-f.revDamp)*(b-f.revR[k]);f.dl[offset+at]=inL*.85+inR*.15+f.revL[k]*f.revFbL[k];f.dr[offset+at]=inR*.85+inL*.15+f.revR[k]*f.revFbR[k];wetL+=a;wetR+=b;}f.cursor=(at+1)%seg;l[j]=inL*(1-m)+wetL*.25*m;r[j]=inR*(1-m)+wetR*.25*m;}break;}
+ case FX::Multiband:{ // Ash Multiband (R18): banco Linkwitz-Riley 4a ordem + lei de ganho LIMITADA (R12) + detector de PICO. Zero latencia, deterministico.
+ /* R18: reversao da lei nao limitada (R13) e do detector RMS por janela (R17).
+ A lei limitada GR = comp*min(over/head, 1) (GR maxima = comp amount, linear em
+ dB entre o threshold e thr+headroom) foi a mais proxima do AU na vocal REAL
+ (0.3.24: erro total de GR 12,2 dB; as versoes nao limitadas: 18,8/19,1/26,5 dB).
+ O detector de pico (attack/release dos knobs, 1x) e o unico validado na vocal
+ real: a ancora 0.3.24 reproduziu os niveis de saida medidos a ~1 dB. O detector
+ por janela do R17 foi removido — na reconstrucao ele parecia bom, mas o
+ cross-check 0.3.29 provou que a reconstrucao superestima o GR do detector
+ por janela em ~5-10 dB na vocal real (a janela e diluida pelos gaps da vocal
+ esparsa). O piso de threshold -53 dB (ashMbEffThr) tambem foi removido: piora
+ B1 em +1,15 dB e nao ajuda nada. Os comps por banda sao a calibracao R18
+ (WILL: 12,8/21,6/14,2/11,5 dB — ver ashMbWill); o knob Comp Amount por banda
+ vai de 0..30 dB (estendido no R19; o B2 = 27,2 dB do R20 cabe). Sem piso, sem janela, sem RMS: pico + lei limitada. */
+ double fc[3];{double prev=80.;for(int b=0;b<3;b++){fc[b]=std::clamp(f.bands[b].hz,prev+10.,double(sr*.4)-(2-b)*10.);prev=fc[b];}}
+ const double preG=db(f.p[2]),postG=db(f.p[3]);
+ const double cA=std::exp(-1./double(sr*.001*std::max(1.,f.p[0]))),cR=std::exp(-1./double(sr*.001*std::max(1.,f.p[1])));
+ const double thr[4]={f.bands[0].gain,f.bands[1].gain,f.bands[2].gain,f.bands[3].gain};
+ const double head[4]={std::max(0.,f.bands[0].q),std::max(0.,f.bands[1].q),std::max(0.,f.bands[2].q),std::max(0.,f.bands[3].q)};
+ const double comp[4]={f.mbComp[0],f.mbComp[1],f.mbComp[2],f.mbComp[3]};
+ const double eqG[4]={db(f.mbEq[0]),db(f.mbEq[1]),db(f.mbEq[2]),db(f.mbEq[3])};
+ for(int c=0;c<3;c++)for(int k=0;k<4;k++){auto& x=f.mbX[c*4+k];x.hz=fc[c];coefficients(x,sr,(k%4<2)?4:3);} // type 4=LP, 3=HP (RBJ)
+ for(int k=0;k<6;k++)coefficients(f.mbPostEq[k],sr,0); // R25: post-EQ (type 0 = peaking; ver ashMbPostEq)
+ for(int j=0;j<count;++j){
+  double rem[2]={preG*l[j],preG*r[j]};double bnd[4][2]{};
+  for(int c=0;c<3;c++){
+   for(int ch=0;ch<2;ch++){double v=rem[ch];v=filter(f.mbX[c*4+0],v,ch);v=filter(f.mbX[c*4+1],v,ch);bnd[c][ch]=v;}
+   for(int ch=0;ch<2;ch++){rem[ch]=filter(f.mbX[c*4+2],rem[ch],ch);rem[ch]=filter(f.mbX[c*4+3],rem[ch],ch);}
+  }
+  bnd[3][0]=rem[0];bnd[3][1]=rem[1];
+  l[j]=r[j]=0;double grMin=0;
+  for(int b=0;b<4;b++){
+   double pk=std::max(std::abs(bnd[b][0]),std::abs(bnd[b][1])); // deteccao ligada: max(L,R)
+   double a=pk>f.mbEnv[b]?cA:cR;f.mbEnv[b]=a*f.mbEnv[b]+(1-a)*pk;
+   double over=std::max(0.,20*std::log10(std::max(f.mbEnv[b],1e-8))-thr[b]);
+   double fr=head[b]<=0?1.:std::min(1.,over/head[b]); // 0 abaixo do threshold, 1 acima de thr+headroom, linear em dB entre eles
+   f.mbGR[b]=-comp[b]*fr;
+   double g=eqG[b]*db(f.mbGR[b]);
+   l[j]+=g*bnd[b][0];r[j]+=g*bnd[b][1];
+   grMin=std::min(grMin,f.mbGR[b]);
+  }
+  for(int k=0;k<6;k++){l[j]=filter(f.mbPostEq[k],l[j],0);r[j]=filter(f.mbPostEq[k],r[j],1);} // R25: correcao cirurgica (post-EQ) — ver ashMbPostEq
+  l[j]*=postG;r[j]*=postG;f.gr=grMin;
+ }break;}
  case FX::PitchShift:{
   if(f.dl.size()<4096||f.dr.size()!=f.dl.size())break;
   const size_t cap=f.dl.size();
@@ -489,28 +650,26 @@ struct Engine {
   const double ratio=std::pow(2.0,semis/12.0);
   const double range=std::clamp(sr*.05,2048.0,double(cap/2-2));
   const double mix=std::clamp(f.p[0]/100.0,0.0,1.0);
-  const size_t write=f.cursor%cap;
-  f.dl[write]=l; f.dr[write]=r;
-  auto readHead=[&](const std::vector<double>& buf,double ph){
-   ph-=std::floor(ph); double delay=32.0+ph*range;
-   double x=double(write)+double(cap)-delay; x-=std::floor(x/double(cap))*double(cap);
-   size_t a=size_t(x),b=(a+1)%cap;double frac=x-double(a);
-   return buf[a]+(buf[b]-buf[a])*frac;
-  };
-  double phA=f.phase,phB=phA+.5;phB-=std::floor(phB);
-  double w=.5-.5*std::cos(6.28318530718*phA);
-  double wetL=w*readHead(f.dl,phA)+(1-w)*readHead(f.dl,phB);
-  double wetR=w*readHead(f.dr,phA)+(1-w)*readHead(f.dr,phB);
-  f.phase+=(1.0-ratio)/range;f.phase-=std::floor(f.phase);
-  f.cursor=(write+1)%cap;
-  l+=(wetL-l)*mix;r+=(wetR-r)*mix;break;
+  for(int j=0;j<count;++j){
+   const size_t write=f.cursor%cap;
+   f.dl[write]=l[j]; f.dr[write]=r[j];
+   auto readHead=[&](const std::vector<double>& buf,double ph){
+    ph-=std::floor(ph); double delay=32.0+ph*range;
+    double x=double(write)+double(cap)-delay; x-=std::floor(x/double(cap))*double(cap);
+    size_t a=size_t(x),b=(a+1)%cap;double frac=x-double(a);
+    return buf[a]+(buf[b]-buf[a])*frac;
+   };
+   double phA=f.phase,phB=phA+.5;phB-=std::floor(phB);
+   double w=.5-.5*std::cos(6.28318530718*phA);
+   double wetL=w*readHead(f.dl,phA)+(1-w)*readHead(f.dl,phB);
+   double wetR=w*readHead(f.dr,phA)+(1-w)*readHead(f.dr,phB);
+   f.phase+=(1.0-ratio)/range;f.phase-=std::floor(f.phase);
+   f.cursor=(write+1)%cap;
+   l[j]+=(wetL-l[j])*mix;r[j]+=(wetR-r[j])*mix;
+  }
+  break;
  }
  case FX::PitchCorrection:{
-  // A$H Tune 45: mesmo motor do plugin VST3 (YIN + SoundTouch), nativo na DAW.
-  // Mapeamento dos 5 botoes existentes (o formato de projeto nao muda):
-  //   Correction -> amount (0-100%)   Response -> p[0] (1-250 ms)
-  //   Root -> p[1] (0-11)             Scale -> p[2] (0 Chromatic, 1 Major, 2 Minor)
-  //   Humanize -> p[3] (0-100)
   const double rate=std::clamp(sr,8000.0,384000.0);
   if(!f.tune.dsp||f.tune.dsp->sampleRate()!=rate){f.tune.dsp=std::make_unique<AshTune45>();f.tune.dsp->prepare(rate);f.tune.dsp->setPhase(f.tune.phase);}
   AshTune45::Params prm;
@@ -519,17 +678,18 @@ struct Engine {
   prm.root=std::clamp(int(std::lround(f.p[1])),0,11);
   prm.scale=std::clamp(int(std::lround(f.p[2])),0,2);
   prm.humanizeCents=std::clamp(f.p[3],0.,100.)*.25;
-  prm.voice=std::clamp(int(std::lround(f.bands[0].gain)),0,7); // Voice Type (guardado em bands[0].gain: formato de projeto inalterado)
+  prm.voice=std::clamp(int(std::lround(f.bands[0].gain)),0,7);
   f.tune.dsp->setParams(prm);
-  f.tune.dsp->process(l,r);
-  f.pitchHz=f.tune.dsp->pitchHz();f.pitchRatio=f.tune.dsp->pitchRatio(); // usado pelo display da janela do efeito
+  for(int j=0;j<count;++j)f.tune.dsp->process(l[j],r[j]);
+  f.pitchHz=f.tune.dsp->pitchHz();f.pitchRatio=f.tune.dsp->pitchRatio();
   break;
  }
- case FX::TubeDrive:{double drive=db(std::clamp(f.amount,0.,24.)),mix=std::clamp(f.p[0]/100,0.,1.);auto tube=[&](double x){double y=x*drive;return (std::tanh(y+.18)-std::tanh(.18)) / std::max(1.,drive*.55);};l+=(tube(l)-l)*mix;r+=(tube(r)-r)*mix;break;}
- case FX::ConsoleEQ:{double a=1-std::exp(-6.2831853*180/double(sr)),b=1-std::exp(-6.2831853*4200/double(sr));double* x[]={&l,&r};for(int ch=0;ch<2;ch++){auto& low=f.mbLow[0][ch];auto& high=f.mbLow[1][ch];low+=a*(*x[ch]-low);high+=b*(*x[ch]-high);*x[ch]=low*db(f.amount)+(high-low)*db(f.p[0])+(*x[ch]-high)*db(f.p[1]);}break;}
- case FX::PingPong:case FX::TapeDelay:case FX::Flanger:{if(f.dl.empty())break;size_t n=f.dl.size();double ms=f.amount,fb=std::clamp(f.p[0]/100,0.,.85),mix=std::clamp(f.p[1]/100,0.,1.);if(f.type==FX::Flanger){ms=4+std::clamp(f.p[0],1.,3.8)*std::sin(f.phase);fb=.35;f.phase+=double(6.2831853*f.amount/sr);}if(f.type==FX::TapeDelay){ms+=1.2*std::sin(f.phase);f.phase+=double(6.2831853*.6/sr);}if(f.phase>6.2831853)f.phase-=6.2831853;double d=std::clamp(double(ms*sr*.001),1.,double(n-2));size_t k=size_t(d);double u=d-k;auto tap=[&](const auto& v){return v[(f.cursor+n-k)%n]*(1-u)+v[(f.cursor+n-k-1)%n]*u;};double a=tap(f.dl),b=tap(f.dr),al=a,br=b;if(f.type==FX::TapeDelay){double z=1-std::exp(-6.2831853*3500/double(sr));f.lowL+=z*(a-f.lowL);f.lowR+=z*(b-f.lowR);al=std::tanh(f.lowL*1.2);br=std::tanh(f.lowR*1.2);}f.dl[f.cursor]=l+(f.type==FX::PingPong?br:al)*fb;f.dr[f.cursor]=r+(f.type==FX::PingPong?al:br)*fb;f.cursor=(f.cursor+1)%n;l+=(a-l)*mix;r+=(b-r)*mix;break;}
- case FX::Echo:case FX::Chorus:{if(f.dl.empty())break;size_t n=f.dl.size();double delay=f.amount*.001,feedback=std::clamp(f.p[0]/100,0.,.9),mix=std::clamp(f.p[1]/100,0.,1.);if(f.type==FX::Chorus){delay=.015+f.p[0]*.001*std::sin(f.phase);feedback=0;f.phase+=double(6.2831853*f.amount/sr);if(f.phase>6.2831853)f.phase-=6.2831853;}size_t d=std::clamp(size_t(std::max(1.,delay*sr)),size_t(1),n-1),d2=f.type==FX::Echo?d:std::min(n-1,d+d/7+1);double a=f.dl[(f.cursor+n-d)%n],b=f.dr[(f.cursor+n-d2)%n];f.dl[f.cursor]=l+a*feedback;f.dr[f.cursor]=r+b*feedback;f.cursor=(f.cursor+1)%n;l=l*(1-mix)+a*mix;r=r*(1-mix)+b*mix;break;}
+ case FX::TubeDrive:{double drive=db(std::clamp(f.amount,0.,24.)),mix=std::clamp(f.p[0]/100,0.,1.),den=std::max(1.,drive*.55);auto tube=[&](double x){double y=x*drive;return (std::tanh(y+.18)-std::tanh(.18))/den;};for(int j=0;j<count;++j){l[j]+=(tube(l[j])-l[j])*mix;r[j]+=(tube(r[j])-r[j])*mix;}break;}
+ case FX::ConsoleEQ:{double a=1-std::exp(-6.2831853*180/double(sr)),b=1-std::exp(-6.2831853*4200/double(sr)),gL=db(f.amount),gM=db(f.p[0]),gH=db(f.p[1]);for(int j=0;j<count;++j){auto& lowL=f.mbLow[0][0];auto& highL=f.mbLow[1][0];lowL+=a*(l[j]-lowL);highL+=b*(l[j]-highL);l[j]=lowL*gL+(highL-lowL)*gM+(l[j]-highL)*gH;auto& lowR=f.mbLow[0][1];auto& highR=f.mbLow[1][1];lowR+=a*(r[j]-lowR);highR+=b*(r[j]-highR);r[j]=lowR*gL+(highR-lowR)*gM+(r[j]-highR)*gH;}break;}
+ case FX::PingPong:case FX::TapeDelay:case FX::Flanger:{if(f.dl.empty())break;size_t n=f.dl.size();double fbBase=std::clamp(f.p[0]/100,0.,.85),mix=std::clamp(f.p[1]/100,0.,1.),z=1-std::exp(-6.2831853*3500/double(sr)),phStepF=double(6.2831853*f.amount/sr),phStepT=double(6.2831853*.6/sr);for(int j=0;j<count;++j){double ms=f.amount,fb=fbBase;if(f.type==FX::Flanger){ms=4+std::clamp(f.p[0],1.,3.8)*std::sin(f.phase);fb=.35;f.phase+=phStepF;}if(f.type==FX::TapeDelay){ms+=1.2*std::sin(f.phase);f.phase+=phStepT;}if(f.phase>6.2831853)f.phase-=6.2831853;double d=std::clamp(double(ms*sr*.001),1.,double(n-2));size_t k=size_t(d);double u=d-k;auto tap=[&](const auto& v){return v[(f.cursor+n-k)%n]*(1-u)+v[(f.cursor+n-k-1)%n]*u;};double a=tap(f.dl),b=tap(f.dr),al=a,br=b;if(f.type==FX::TapeDelay){f.lowL+=z*(a-f.lowL);f.lowR+=z*(b-f.lowR);al=std::tanh(f.lowL*1.2);br=std::tanh(f.lowR*1.2);}f.dl[f.cursor]=l[j]+(f.type==FX::PingPong?br:al)*fb;f.dr[f.cursor]=r[j]+(f.type==FX::PingPong?al:br)*fb;f.cursor=(f.cursor+1)%n;l[j]+=(a-l[j])*mix;r[j]+=(b-r[j])*mix;}break;}
+ case FX::Echo:case FX::Chorus:{if(f.dl.empty())break;size_t n=f.dl.size();double feedback=std::clamp(f.p[0]/100,0.,.9),mix=std::clamp(f.p[1]/100,0.,1.),phStep=double(6.2831853*f.amount/sr);for(int j=0;j<count;++j){double delay=f.amount*.001,fb=feedback;if(f.type==FX::Chorus){delay=.015+f.p[0]*.001*std::sin(f.phase);fb=0;f.phase+=phStep;if(f.phase>6.2831853)f.phase-=6.2831853;}size_t d=std::clamp(size_t(std::max(1.,delay*sr)),size_t(1),n-1),d2=f.type==FX::Echo?d:std::min(n-1,d+d/7+1);double a=f.dl[(f.cursor+n-d)%n],b=f.dr[(f.cursor+n-d2)%n];f.dl[f.cursor]=l[j]+a*fb;f.dr[f.cursor]=r[j]+b*fb;f.cursor=(f.cursor+1)%n;l[j]=l[j]*(1-mix)+a*mix;r[j]=r[j]*(1-mix)+b*mix;}break;}
  }}
+ static void effect(Insert& f,double& l,double& r,double sr){effectBlock(f,&l,&r,1,sr);}
  static void effect(Insert& f,float& l,float& r,double sr){double dl=l,dr=r;effect(f,dl,dr,sr);l=float(dl);r=float(dr);}
  // Versao em bloco de sample(): mesmos calculos, mas com ponteiros/tamanho levados para fora do laco por amostra.
  static void blockSample(const Clip& c,double at,int count,double sr,double* l,double* r){
@@ -545,7 +705,7 @@ struct Engine {
 if(take.active||(!running&&monitoring))end=std::max(end,pos+n/sr+1.);bool metro=running&&metronome.load();int num=numerator.load(),den=denominator.load();double base=tempo.load(),beatStart=metro?quarterBeatsAt(master,base,pos):0,beatEnd=metro?quarterBeatsAt(master,base,pos+n/sr):0;auto meter=metro?meterAt(master,base,num,den,pos):MeterState{};auto* changes=metro?meterLane(master):nullptr;double nextMeter=std::numeric_limits<double>::infinity();if(changes)for(auto p:changes->points)if(p.time>pos){nextMeter=p.time;break;}double blockBpm=metro?tempoAt(master,base,pos):base;if(metro&&end<=pos)end=std::max(pos+n/sr,3600.);
  std::array<double,maxTracks> pl{},pr{},gl{},gr{};double ml=0,mr=0;auto prepare=[&](Track& t){applyAutomation(t,pos);for(auto& f:t.fx)if(!f.bypass){if(f.type==FX::EQ)for(int j=0;j<8;j++)coefficients(f.bands[j],sr,f.soloBand==j?6:-1);else if(reverbModel(f.type)){constexpr double delays[]={.0297,.0371,.0411,.0437};for(int k=0;k<4;k++){double scale=f.type==FX::PlateReverb?.55:f.type==FX::HallReverb?1.65:1.;double dl=delays[k]*scale,dr=dl+.0017*(k+1)*scale;f.revDelayL[k]=size_t(sr*dl);f.revDelayR[k]=size_t(sr*dr);f.revFbL[k]=double(std::pow(.001,dl/std::clamp(double(f.amount),.1,8.)));f.revFbR[k]=double(std::pow(.001,dr/std::clamp(double(f.amount),.1,8.)));}f.revDamp=std::clamp(f.p[0]/100,0.,.95);}}};for(size_t k=0;k<tracks.size();++k){auto& t=tracks[k];prepare(t);double g=db(channelParam(t,0,pos)),pan=channelParam(t,1,pos);gl[k]=g*std::min(1.,1-pan);gr[k]=g*std::min(1.,1+pan);}prepare(master);double mg=db(channelParam(master,0,pos)),mpan=channelParam(master,1,pos);// Block-oriented signal path: preserve insert order and feed VSTs genuine audio blocks.
  auto& left=scratch->left;auto& right=scratch->right;auto& mixL=scratch->mixL;auto& mixR=scratch->mixR;
- auto chain=[&](Track& t,double* l,double* r,int count,double at){for(auto& f:t.fx){if(f.bypass)continue;if(!f.externalDescription.empty()){if(f.external){auto sig=meterAt(master,base,num,den,at);f.external->process(l,r,count,at,tempoAt(master,base,at),sig.numerator,sig.denominator,running);}}else for(int j=0;j<count;++j)effect(f,l[j],r[j],sr);}};
+ auto chain=[&](Track& t,double* l,double* r,int count,double at){for(auto& f:t.fx){if(f.bypass)continue;if(!f.externalDescription.empty()){if(f.external){auto sig=meterAt(master,base,num,den,at);f.external->process(l,r,count,at,tempoAt(master,base,at),sig.numerator,sig.denominator,running);}}else effectBlock(f,l,r,count,sr);}};
  for(int offset=0;offset<n&&(looping||pos<end);){if(looping&&pos>=loopEnd.load()-1e-9)pos=loopStart.load();double untilBoundary=looping?loopEnd.load()-pos:end-pos;int count=std::min({hostBlock,n-offset,int(std::min(double(hostBlock),std::max(1.,std::ceil(untilBoundary*sr-1e-7))))});if(looping){double remain=(loopEnd.load()-pos)*sr;if(remain>0)count=std::min(count,std::max(1,int(std::ceil(remain-1e-8))));}double at=pos;for(auto& x:left)std::fill_n(x.data(),count,0.);for(auto& x:right)std::fill_n(x.data(),count,0.);std::fill_n(mixL.data(),count,0.);std::fill_n(mixR.data(),count,0.);
  std::array<int,maxTracks> pdcLat{};int pdcMax=0;for(size_t j=0;j<tracks.size();++j){int s=0;for(auto& f:tracks[j].fx){if(f.type==FX::PitchCorrection){prepareTune(f,rate.load());f.tune.phase=int(j)*5+s;if(f.tune.dsp)f.tune.dsp->setPhase(f.tune.phase);}++s;}}if(running&&!take.active&&!monitoring){for(size_t j=0;j<tracks.size();++j){auto& tj=tracks[j];int s=0; /* todas as faixas contam (mesmo mudas/solo): mute/solo nao deslocam o alinhamento */for(auto& f:tj.fx)s+=insertLatency(f);pdcLat[j]=s;pdcMax=std::max(pdcMax,s);}}
  for(size_t j=0;j<tracks.size();++j){int k=order[j];auto& t=tracks[k];if(t.mute||!audible[k])continue;auto* l=left[k].data();auto* r=right[k].data();bool instRendered=false;if(running){const double blockEnd=at+count/sr;for(auto& c:t.clips){if(c.start>=blockEnd||c.start+c.duration()<=at)continue;if(!c.midiClip)blockSample(c,at,count,sr,l,r);}

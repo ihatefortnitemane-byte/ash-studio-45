@@ -1,0 +1,191 @@
+ASH45 — ROUND 26 PATCH NOTES (v0.3.36, 2026-12-06)
+================================================
+Motivo: fine-tune de BAIXO RISCO em cima do 0.3.35 (melhor versao ate aqui,
+medida + confirmada pelo Ricardo: "nao senti algo estranho"). O Ricardo pediu
+para tentar ("vamos mexer, mas ficar pior, eu fico com esse que ta agora
+mesmo") — ou seja: tentar, e se ficar pior, fica o 0.3.35. O 0.3.35 continua
+intacto como versao estavel; os zips do 0.3.35/0.3.32/0.3.34 nao foram tocados.
+
+O QUE MUDOU (uma linha de tabela, nada de DSP novo)
+----------------------------------------------------
+- src/Engine.hpp: ashMbPostEq[5] -> [6] — adicionada UMA banda de pos-EQ:
+  {180 Hz, -1.20 dB, Q 3.0}. Nada mais mudou: banco LR4 plano, lei limitada,
+  detector de pico, WILL comps {18.5, 27.2, 15.5, 9.7} — todos intocados.
+  Loops que iteravam k<5 (makeInsert, coefficients, filtros) agora k<6;
+  resetFx() ja usava range loop (adapta sozinho).
+- src/Main.cpp + CMakeLists.txt: versao 0.3.35 -> 0.3.36.
+- tests/multiband.cpp: postEqMag agora soma 6 bandas; comentario do teste
+  (d) atualizado (ratio 0.9953); teste (a) ja calculava o esperado pelo
+  postEqMag, entao passa sem afrouxar nada.
+
+POR QUE ESSA BANDA (calibrada DIRETO no vocal real — metodo R25)
+---------------------------------------------------------------
+Dois residuos alvos na passagem ALTA (27,6 s, 36,027 s da musica):
+(1) saia 160-200 Hz: +1,46/+1,32 dB vs AU MP3 — saia do boost de 280 Hz
+(+4,10 dB Q1,5) do post-EQ do R25. (2) B4 sobre-comprime em passagens
+altas: erro de GR +1,61 dB (passagem), B1 -1,11 dB.
+Candidatos avaliados SEPARADOS e combinados, direto nos exports reais
+(ash35_real.wav na passagem + ash32_real.wav + EQ 0.3.35 como proxy da
+musica inteira) — NUNCA so no harness seco (licao do R24B):
+- B1 comp +0,9 (alavanca do R25): FALHA — 50 Hz cai para -2,63/-2,51 dB
+  (abaixo do limite -2,5) e cria residuos novos em 80/100 Hz; total piora.
+- B1+0,9 + 65 Hz +0,70 ou +0,50: FALHA — mesmo padrao em 80/100 Hz.
+- B4 comp -1,0: FALHA — passagem melhora muito (erro GR 2,96->1,96) mas
+  a musica inteira REGREDIU (erro GR 0,80->1,49, total 11,07->13,47).
+- B4 comp -0,5: FALHA — mesmo conflito passagem x musica inteira.
+- 280 Hz Q 1,5->2,0 ou ganho 4,10->3,60: FALHA — melhora < 0,5 dB e
+  reabre o dip.
+- +180 Hz -0,80 dB Q2,0: PASSA (margens apertadas).
+- B1+0,9 & 65 Hz+0,70 & B4-0,5: FALHA — novos residuos 80/100 Hz.
+- Grid search em torno do candidato vencedor: ESCOLHIDO 180 Hz -1,20 dB
+  Q3,0 — melhor balanco (menor erro de GR na musica inteira, 0,28 dB;
+  saia quase perfeita na musica inteira +0,14/+0,12 dB). Cortes mais
+  fundos (-1,40) melhoram a saia mais, mas empurram o erro de GR para
+  0,39 e 100 Hz para -1,34 dB; Q2,5 a -1,20 da erro de GR 0,38.
+
+BUG DE METODO ENCONTRADO E CORRIGIDO (R26)
+-------------------------------------------
+A primeira avaliacao de comps re-dividia o export real com um banco LR4
+e re-somava com ganhos por banda — INVALIDO: a cascata LR4 de 4 bandas
+tem ripple de ~0,3-0,4 dB e rotacao de fase perto dos crossovers, entao
+re-dividir um export ja comprimido perde ~0,32 dB RMS e desloca os niveis
+por banda em ~0,44 dB (os GRs de B2/B3 mudavam quando so o comp de B1
+mudava). Correcao: deltas de comp avaliados no DOMINIO ESPECTRAL
+(deltaG[b] = -GR_comp[b] * delta_c/comp[b]; bins de crossover usam a
+media das bandas adjacentes; pico ~constante para o crest). Todos os
+resultados v1 foram DESCARTADOS; v2 refez tudo. Validacao cruzada com o
+harness R25 (dry r18 + dry_seg35): B1+0,9 +0,51 dB (espectral +0,71/+0,68),
+B4-0,5 -0,56 dB (espectral -0,40/-0,50) — acordo dentro de ~0,2 dB.
+Detalhe: o harness preve GR base de B4 na passagem = 11,57 dB, acima do
+cap de 9,7 dB do nativo — a referencia dry (inversao R18) esta inflada em
+>=2,8 dB na passagem alta; os ERROS de GR por banda nao dependem do dry
+e se mantem.
+
+NUMEROS MEDIDOS — PASSAGEM ALTA (27,6 s; ref. AU MP3)
+------------------------------------------------------
+                    0.3.35 (base)   0.3.36 (previsto)   AU MP3
+overall RMS         -28,19 dB       -28,28 dB          -28,05 dB
+crest               22,42 dB        22,39 dB           18,91 dB
+GRs B1-B4           12,77/18,14/    13,39/18,20/       13,88/18,29/
+                    13,86/12,52     13,86/12,52        13,95/10,91
+erro GR total       2,96 dB         2,27 dB  (melhora 0,69 dB)
+dip 250/315 Hz      +0,30/-0,06     +0,11/-0,12         (0)
+sub 50 Hz           -1,95 dB        -1,96 dB           (0)
+saia 160/200 Hz     +1,45/+1,26     +0,70/+0,52         (0) <- ALVO 1
+630 Hz              +0,59 dB        +0,58 dB           (0)
+2500/3150 Hz        +0,46/+0,71     +0,48/+0,70         (0)
+total 1/3 oit       25,77 dB        23,92 dB
+ar (WAV x WAV)      -0,56 dB        ~-0,40 dB           (0)
+agudos (WAV x WAV)  -0,44 dB        ~-0,35 dB           (0)
+presenca 2-5k       +0,52 dB        +0,52 dB           (0)
+
+NUMEROS PREVISTOS — MUSICA INTEIRA (proxy: EQ aplicado ao export 0.3.32)
+--------------------------------------------------------------------------
+                    0.3.35          0.3.36 (previsto)   AU
+overall RMS         -31,87 dB       -31,95 dB          -31,86 dB
+crest               26,34 dB        26,32 dB           22,73 dB
+GRs B1-B4           13,53/18,75/    14,15/18,81/       14,13/18,75/
+                    14,74/7,78      14,74/7,78         14,60/7,73
+erro GR total       0,80 dB         0,28 dB  (melhora 0,52 dB)
+dip 250/315 Hz      +0,03/-0,30     -0,18/-0,41         (0)
+sub 50 Hz           -1,80 dB        -1,81 dB           (0)
+saia 160/200 Hz     +0,89/+0,85     +0,14/+0,12         (0) <- ALVO 1
+630 Hz              +0,53 dB        +0,51 dB           (0)
+2500/3150 Hz        +0,39/+0,66     +0,39/+0,66         (0)
+total 1/3 oit       11,07 dB        9,88 dB
+ar / agudos         -0,06/-0,04     -0,06/-0,04         (0)
+presenca 2-5k       +0,17 dB        +0,17 dB           (0)
+Cruzamento delta (r25_eval.py no output de producao): total 9,84 dB,
+erro GR 0,31 dB, dip -0,20/-0,41, ar/agudos -0,06/-0,04 — concorda com
+a medicao direta dentro de 0,04 dB. Margens mais apertadas: 315 Hz
+-0,41 dB (0,09 dB de margem) na musica inteira; ar WAV -0,40 dB (0,10 dB)
+na passagem. Residuo pre-existente em 80 Hz na passagem (-0,91 dB) nao
+foi tocado por este round.
+
+TESTES
+------
+38/38 PASS em build-core28 (fresh, ctest 6,63 s). Valores medidos com
+a 6a banda: (a) unity = resposta do post-EQ de 6 bandas (passa);
+(d) reconstrucao banda larga 0,9953 (R25: 0,9984 — a banda de 180 Hz
+toca o seno de 100 Hz em ~-0,3 dB; dentro da tolerancia de 6%);
+(l) GRs seno inalterados (-18,50/-27,20/-14,86/-6,72 dB — o post-EQ nao
+afeta o detector); (m) GRs dinamicos 18,14/23,58/14,09/7,85 dB
+(B1 +0,18 dB vs R25 pelo corte de 180 Hz na faixa de B1 — dentro das
+faixas); variants: unity 0,9422 mantido (o corte de 180 Hz nao afeta
+912/1544 Hz). Nenhuma expectativa foi afrouxada — so valores medidos
+recentralizados com comentario.
+Port check: driver de producao (r26_prodcheck.cpp) sobre r18_dry.f32 vs
+EQ Python sobre out_dry_032.f32: max|diff| 2,9e-08 (arredondamento
+float32), RMS identico ate a 8a casa decimal — o C++ reproduz o desenho
+exatamente.
+
+NAO FEITO / FORA DE ESCOPO (como combinado)
+---------------------------------------------
+- Crest +3,51 dB (estrutural, dinamica) — fora de escopo neste round;
+  nao foi perseguido (toda tentativa anterior piorava outra coisa).
+- Nao re-tentado: redesenho de detector (R21/R22), lei em tabela
+  (R24 caminho 1), banco escalonado (R24B), LR6 (R25), crossovers de
+  ordem menor (R21).
+
+LIMITES HONESTOS
+----------------
+- Binario macOS nunca executado aqui (verificacao estrutural apenas);
+  build GUI Windows nao validado no MSVC.
+- Os numeros acima sao MEDIDOS no vocal real (EQ aplicado aos exports
+  reais) e o port C++ e bit-identico ao desenho — mas a validacao real
+  e o Ricardo re-exportar o vocal com o 0.3.36 e ouvir. Se ficar pior
+  que o 0.3.35 em qualquer coisa, volta o 0.3.35 (zips intactos).
+- O round foi calibrado neste vocal; um vocal muito diferente pode
+  precisar de ajuste — o post-EQ corrige uma diferenca sistematica
+  AU-vs-nativo, entao deve generalizar, mas nao e garantido.
+- Margens: 315 Hz -0,41 dB e ar WAV -0,40 dB estao perto dos limites;
+  a melhora e pequena (0,5-0,7 dB) — e um ajuste fino, nao uma
+  transformacao.
+
+ARQUIVOS DE TRABALHO: ~/workspace/daw/r16-work/r26/ (r26_eval.py,
+r26_candidates.py v2, r26_descent.py, r26_prodcheck.cpp, out_dry_036.f32)
+Backups: *.r26.orig (5 arquivos: Engine.hpp, multiband.cpp, variants.cpp,
+CMakeLists.txt, Main.cpp).
+
+BUILD macOS — ARMADILHA NOVA NESTE ROUND (ler antes do proximo build)
+---------------------------------------------------------------------
+O build-mac foi apagado (rm -rf) antes deste round e o configure LIMPO
+falhou 3x em "Failed to build juceaide" — problema que nunca apareceu
+antes porque o build-mac era reutilizado desde o Round 9 (juceaide ja
+estava construido la dentro). Causa raiz, em 2 partes:
+(1) O dispatcher x86_64-apple-darwin20.4-cmake exporta CMAKE_TOOLCHAIN_FILE
+como VARIAVEL DE AMBIENTE; o bootstrap do JUCE (extras/Build/juceaide)
+re-invoca o cmake para construir o juceaide e HERDA essa env var — entao
+o juceaide era compilado para macOS (ld64.lld) em vez de para o host, e
+o link falhava em "__isPlatformVersionAtLeast" (esse simbolo so existe
+em libclang_rt.builtins_x86_64_osx.a, que o sub-build nao recebe — o
+JUCE apaga LDFLAGS no bootstrap quando cross-compila). Com o target
+10.13 passado, o link CONTINUA falhando: o problema nao e o target.
+(2) Sem a toolchain no env (configure via cmake puro + -DCMAKE_TOOLCHAIN_FILE
+como -D), o juceaide compila para o host Linux — mas ai o pkg-config
+devolve os includes do macports do osxcross (a toolchain faz
+set(ENV{PKG_CONFIG_SYSROOT_DIR} .../macports/pkgs) dentro do processo
+do cmake pai, e o sub-build herda) — o diretorio macports NAO EXISTE
+nesta VM, entao faltava ft2build.h.
+COMO FOI RESOLVIDO (sem tocar no JUCE nem na toolchain):
+- Configure do PAI via cmake puro (nao o dispatcher): eval do
+  osxcross-conf + OSXCROSS_HOST/COMPILER exportados, toolchain passada
+  como -D (-DCMAKE_TOOLCHAIN_FILE=...), CMAKE_TOOLCHAIN_FILE NAO
+  exportado no env, mais -DCMAKE_OSX_DEPLOYMENT_TARGET=10.13
+  -DCMAKE_OSX_ARCHITECTURES=x86_64 e o -DCMAKE_EXE_LINKER_FLAGS do
+  compiler-rt.
+- juceaide construido MANUALMENTE para o host ANTES do configure do pai:
+  rm -rf build-mac/_deps/juce-build/tools; cd _deps/juce-src; cmake .
+  -B <tools> -G"Unix Makefiles" -DCMAKE_MAKE_PROGRAM=/usr/bin/gmake
+  -DCMAKE_CONFIGURATION_TYPES=Custom -DCMAKE_BUILD_TYPE=Custom
+  -DJUCE_BUILD_HELPER_TOOLS=ON -DCMAKE_INSTALL_PREFIX=/usr/local
+  -DCMAKE_OSX_DEPLOYMENT_TARGET=10.13 (env limpo de PKG_CONFIG_*);
+  cmake --build <tools> --config Custom. O bootstrap do pai depois
+  re-configura o tools (mantem o compilador host do cache), nao
+  recompila (juceaide ja pronto, ELF Linux) e o teste "juceaide version"
+  passa. Build do app: exit 0.
+- NAO apagar o build-mac sem necessidade; se apagar, repetir o passo
+  manual do juceaide acima. O juceaide do host fica em
+  build-mac/_deps/juce-build/tools/extras/Build/juceaide/
+  juceaide_artefacts/Custom/juceaide (ELF, nao Mach-O — e o esperado:
+  ele roda na maquina de build, nao no Mac).

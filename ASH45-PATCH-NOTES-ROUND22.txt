@@ -1,0 +1,177 @@
+ASH STUDIO 45 — NOTAS DA RODADA 22 (v0.3.32, SEM MUDANCA ADOTADA)
+=====================================================================
+Data: 2026-12-06. Objetivo: redesenhar o detector do Ash Multiband para
+reproduzir o curso temporal do AU e corrigir os pequenos residuos restantes
+da 0.3.32. O Ricardo ACEITOU O RISCO ("qualquer coisa a gente volta pra como
+esta agora"). Rede de seguranca: a 0.3.32 esta totalmente preservada (arvore
+em 0.3.32, zips ASH45-macos-x86_64-v0.3.32.zip e ASH45-patched-v8.16).
+CONCLUSAO: nenhum candidato passou nos criterios de aceitacao. NENHUM codigo
+de producao foi alterado, versao continua 0.3.32, nenhum .app refeito,
+nenhum zip gerado. Os motivos, com evidencia, estao abaixo.
+
+1. RE-MEDICAO E DIAGNOSTICO REPRODUZIDO (r21_d2.py)
+------------------------------------------------------
+0.3.32 (vocal real): GRs 14.64/18.79/14.59/7.73 vs AU 14.13/18.75/14.60/7.73
+(erro total 0.57 dB); geral -31.92 (-0.06 dB); crest 26.14 (+3.41 dB);
+centroide 3002 Hz (+91 Hz); ar 10-16k +0.02 dB; agudos +0.07 dB.
+Residuos: sub 50-100 Hz -2.3 a -4.0 dB; dip 250-315 Hz -3.6/-3.8 dB;
+bump 630 Hz +1.9 dB; medios-altos 2500-3150 Hz +1.4/+1.8 dB; crest +3.41 dB.
+Diagnostico D2 reproduzido exatamente (ganho por janela de 25 ms, por banda
+e por nivel da banda seca): B1 janelas quietas AU +4.08/+4.76 dB acima do
+nativo; B2 janelas medias (-30..-20 dBFS, onsets) AU +3.42 dB acima; B2
+janelas mais fortes AU -1.53 dB abaixo; B4 dentro de +-0.6 dB.
+Leitura: o GR do AU tem faixa dinamica mais larga entre janelas — MENOS GR
+quando quieto/esparso, MAIS GR quando alto/sustentado. Hipotese de trabalho:
+o envelope do AU decai mais rapido nos gaps (release rapido quando quieto),
+entao cada onset comeca com o envelope baixo e o GR sobe com o attack.
+
+2. HARNESS R22 (r16-work/r22_harness.cpp + r22_src/Engine.hpp)
+---------------------------------------------------------------
+Harness novo com modos de detector (ashMbDetMode / ashMbDetP1 / ashMbDetP2),
+crossover LR4, lei limitada, comps 0.3.32. Validado: modo 0 BYTE-IDENTICO
+a saida LR4 0.3.32 da R21 (r21_lr4_032.f32). Avaliacao em tres metricas:
+(a) distancia da CURVA DE GANHO (janelas 25 ms por banda/nivel) ao AU —
+    metrica primaria, em duas versoes: ABSOLUTA (dominada pelo viés de
+    transferencia, ~4 dB) e RELATIVA/forma (normalizada por banda; baseline
+    modo 0 = 0.63 dB; nativo real 0.3.32 = 0.73 dB);
+(b) GRs de banda no harness (com correcao F31, indicativa);
+(c) DELTA DE PERFIL 1/3 de oitava vs modo 0 (mesma entrada => o viés da
+    reconstrucao se cancela no delta) aplicado aos diffs reais ASH32-AU
+    para prever o perfil real, ANTES e DEPOIS de re-derivar os comps
+    (r22_red.py, coordinate descent p/ igualar os niveis de banda do modo 0).
+
+3. RESULTADOS DO SWEEP (comps 0.3.32 fixos; baseline modo 0: forma 0.63 dB)
+----------------------------------------------------------------------------
+Candidato                     forma  abs   GRpredErr crest  perfil-problema
+m0-base (pico 20/40)          0.63   4.01  1.25      27.68  25.7 dB (ref)
+m1-tight 5/10                 0.70   3.98  1.44      --     26.9
+m1b-tight 2/5                 0.70   3.99  1.48      --     26.8
+m2-rel10 (release 10 ms)      0.98   3.91  2.06      27.31  25.9
+m2b-rel5 (release 5 ms)       1.18   3.84  3.06      26.93  26.6
+m2c-rel20 (release 20 ms)     0.70   3.90  1.51      27.53  25.6
+m3-atk5 (attack 5 ms)         0.76   4.29  1.49      27.92  26.3
+m4-gated5 (release gated 5)   1.12   3.88  2.66      27.08  26.3
+m4b-gated10                   0.92   3.91  1.89      27.38  --
+m5-cont5 (release continuo 5) 1.05   3.90  2.32      27.21  26.1
+m5b-cont10                    0.89   3.91  1.82      27.41  --
+m6-dualMIN 5/10               0.73   3.86  1.32      27.62  25.7 (sem efeito)
+m6b-dualMIN 2/5               0.77   3.86  1.30      27.63  --
+m7-dualMAX 5/10               0.72   4.21  1.49      27.79  --
+m8-winRMS 5 ms                0.75   3.93  1.45      27.74  --
+m8b-winRMS 10 ms              0.74   3.91  1.44      27.75  26.6
+m8c-winRMS 20 ms              0.70   3.93  1.41      27.76  --
+m9-RMS one-pole 1x            0.79   4.41  1.47      27.86  26.5
+m10-combo 40/5                1.14   3.70  4.11      27.09  22.6 (fixo)
+m11-convexa p=1.25            0.64   --    1.50      27.57  25.4
+m11-convexa p=1.5             0.67   --    1.91      27.45  24.9
+m11-convexa p=2.0             0.81   --    2.70      27.22  23.7 (fixo)
+m12-smoothstep                0.65   --    1.18      27.82  25.6
+NENHUM candidato melhora a distancia de forma vs o baseline 0.63 dB.
+Os modos de release rapido MELHORAM B1 (0.37 -> 0.21-0.30) e B4, mas
+PIORAM B2 (1.02 -> 1.3-1.8) e B3 (0.78 -> 1.3-1.7). No detalhe por bin:
+o release rapido sobe o ganho das janelas QUIETAS em B2 (-12.90 -> -9.81 dB,
+AU -9.17), mas NAO move o bin medio/onset (-22.05 -> -22.12 dB, AU -13.73)
+e piora os bins fortes. Na reconstrucao (sinal suavizado, sem gaps reais)
+o efeito de onset nao aparece — o envelope ja esta engajado quando a janela
+comeca. O dual-MIN (modo 6, attack lento + release rapido) nao muda NADA
+no perfil (25.7 -> 25.7 dB): na reconstrucao os dois envelopes coincidem.
+
+4. PSEUDO-DRY DINAMICO (r22_drydyn.py) — NAO AJUDOU
+------------------------------------------------------
+Tentativa de corrigir o viés da reconstrucao: inverter os ganhos do AU por
+janela de 25 ms e por banda (r21_d2.py) para restaurar a estrutura de picos
+realista. Resultado: a dinamica por janela RMS e IDENTICA a da reconstrucao
+por construcao (o ganho invertido preserva o RMS por janela), e a validacao
+FALHOU: modo 0 no dry dinamico tem distancia de forma 0.71 dB (vs 0.63 na
+reconstrucao) e os offsets absolutos continuam -5 a -8 dB. A
+super-compressao do harness nao vem da fase embaralhada, e sim da dinamica
+comprimida do sinal de referencia (o dry reconstruido herda a dinamica do
+AU). Sem a vocal seca verdadeira, a curva de ganho do harness nao discrimina
+detectores — o piso de ruido da metrica (~0.6 dB) e da ordem dos efeitos.
+
+5. RE-DERIVACAO DE COMPS DOS DOIS MELHORES (r22_red.py)
+--------------------------------------------------------
+m10-combo (attack dependente de nivel 40/5 ms + release rapido 5 ms),
+comps re-derivados [19.0, 27.9, 17.7, 10.7] (niveis de banda = modo 0 +-0.37 dB):
+- soma dos residuos-problema: 25.7 -> 21.6 dB (melhora 4.1 dB).
+- MAS: distancia de forma 1.34 dB (baseline 0.63 — PIORA MUITO; B2 1.91, B3 2.05);
+  GR pred err 1.49 dB; crest sem melhora (27.58 vs 27.68).
+- Novos residuos: 200 Hz +1.0, 4000 Hz +1.8, 5000 Hz +1.3, 6300 Hz +1.0 dB;
+  piora 3150 Hz (+1.8 -> +2.7). FALHA os criterios (a) e (c).
+m11-convexa p=2.0 (lei GR=comp*(over/head)^2, detector pico), comps
+re-derivados [18.7, 27.6, 16.5, 10.3] (niveis +-0.29 dB):
+- soma dos residuos-problema: 25.7 -> 23.1 dB (melhora 2.6 dB).
+- MAS: distancia de forma 0.90 dB (baseline 0.63 — PIORA; B3 1.70);
+  GR pred err 1.23 dB; crest 27.26 (melhora irrisoria).
+- Novo residuo: 4000 Hz +1.5 dB (era +0.7); piora 3150 Hz (+1.8 -> +2.4).
+  FALHA os criterios (a) e (c).
+Padrao comum aos dois: tudo que sobe o ganho no dip/sub (250-315 Hz,
+50-100 Hz) sobe TAMBEM as regioes de crossover (200 Hz +2.0/+2.2 dB de
+delta; 4000 Hz +0.8/+1.1 dB) e os medios-altos (3150 Hz). E um jogo de
+soma zero dentro desta familia de modelos.
+
+6. POR QUE NADA PASSA (a causa, e o limite)
+--------------------------------------------
+O D2 da R21 mostrou que o ganho do AU NAO e plano dentro das bandas:
+em B2, 250 Hz -14.81 dB vs media -18.75 dB (4 dB MENOS compressao), mas
+630 Hz -20.75 dB (2 dB MAIS). Um compressor por banda aplica UM escalar de
+GR por banda por amostra — ele NAO pode produzir GR seletivo em frequencia
+dentro da banda. O AU consegue menos GR em 250 Hz sem subir 200 Hz, e mais
+GR em 630 Hz sem afetar 250 Hz. Isso exige o DSP exato do AU (filtros do
+banco e/ou detector com resposta em frequencia propria), que e codigo
+fechado. Cada mecanismo testado (balistica, dual, janela, RMS, lei convexa,
+smoothstep, knee-extra na R21, ordens de crossover na R21) move o perfil
+inteiro da banda de uma vez — melhora os residuos negativos e piora os
+positivos na mesma proporcao. O modelo atual (lei limitada + detector de
+pico + LR4, comps calibrados em tres ancoras reais) acerta as medias de
+banda em 0.57 dB e o brilho em +-0.1 dB; os residuos restantes (dip -3.6 dB,
+sub -2.3..-4.0 dB, bump +1.9 dB, crest +3.41 dB) sao, com a evidencia atual,
+INERENTES a esse modelo.
+
+7. CANDIDATOS PROXIMOS (nao adotados — para decisao do Ricardo, se quiser)
+----------------------------------------------------------------------------
+- m10-combo, comps [19.0, 27.9, 17.7, 10.7]: melhora o dip de -3.6/-3.8 para
+  -2.5/-2.7 dB e o sub de -4.0/-3.7 para -3.1/-3.0 dB, mas cria +1.8 dB em
+  4000 Hz, +1.3 dB em 5000 Hz, +1.0 dB em 200 Hz, e piora 3150 Hz para +2.7 dB;
+  distancia de forma 1.34 dB (pior que 0.63). O attack efetivo vai a 40 ms
+  nos onsets (2x o valor exato do arquivo, 20 ms) e 5 ms no sustentado.
+- m11-convexa p=2.0, comps [18.7, 27.6, 16.5, 10.3]: melhora o dip para
+  -2.8 dB e o sub para -3.5/-3.4 dB, mas cria +1.5 dB em 4000 Hz e piora
+  3150 Hz para +2.4 dB; distancia de forma 0.90 dB. E uma MUDANCA DE LEI
+  (fora do escopo "so detector" desta rodada) — precisaria de autorizacao
+  separada. O B2 a 27.6 dB fica perto do limite 0..30 dB.
+Ambos precisariam de validacao por re-export real (o F de transferencia
+para detectores/lei novos e desconhecido — os valores acima usam o F do
+detector de pico, apenas indicativo). O risco de piorar no ouvido e real.
+
+8. MUDANCAS DE CODIGO
+----------------------
+NENHUMA no codigo de producao. A arvore (~/workspace/daw/src/ASH45-TESTE/)
+NAO foi tocada: sem *.r22.orig, sem bump de versao (continua 0.3.32),
+sem rebuild do .app, sem zips. Testes nao re-rodados (nada mudou no codigo
+— a suite 38/38 da 0.3.32, build-core24, continua valida).
+Arquivos de trabalho (nao vao no zip):
+- r16-work/r22_harness.cpp + r22_src/ (copia do src/ com os modos de
+  detector 0-10 e de lei 11-12; modo 0 validado byte-identico a R21 LR4).
+- r16-work/r22_eval.py (curvas de ganho + GRs + timbre), r22_sweep.py,
+  r22_profile.py (delta de perfil vs modo 0), r22_red.py (re-derivacao de
+  comps), r22_drydyn.py (pseudo-dry dinamico), r22_sweep_out.txt.
+- r16-work/r22_*.f32 (saidas dos harnesses), r22_drydyn.f32.
+PASSOS DE REVERSAO (se algum dia algo for adotado e piorar): nada a reverter
+nesta rodada — a 0.3.32 esta intacta. Em geral: reinstalar o .app
+ASH45-macos-x86_64-v0.3.32.zip, ou aplicar o source zip v8.16
+(ASH45-patched-v8.16-2026-12-06.zip) sobre a arvore.
+
+9. LIMITES HONESTOS
+--------------------
+- A conclusao "nada passa" e baseada no harness + reconstrucao (com o viés
+  de transferencia conhecido) e na metrica de delta de perfil (que cancela
+  o viés). Uma variante so seria validada de verdade com o re-export do
+  Ricardo — mas nenhuma variante chegou perto o suficiente dos criterios
+  para justificar pedir esse re-export (as duas melhores falham (a) e (c)
+  com margem clara).
+- O enigma "comp = 0 no arquivo" continua ABERTO.
+- Binario macOS NUNCA executado aqui; build de GUI no Windows NAO validado
+  no MSVC.
+- O sub profundo (50-100 Hz) esta em -63 a -65 dBFS absolutos — muito quieto;
+  parte do residuo de -4 dB pode ter contribuicao do codec MP3.

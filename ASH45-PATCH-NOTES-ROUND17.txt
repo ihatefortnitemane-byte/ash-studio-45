@@ -1,0 +1,212 @@
+ASH Studio 45 — Round 17 (v0.3.29) — Ash Multiband: detector RMS POR JANELA
+====================================================================
+Data: 2026-12-06. Base: v0.3.28 (Round 16). Arquivos alterados:
+  src/Engine.hpp (detector do Multiband + comentarios),
+  tests/multiband.cpp (testes (e) balistica, (l) piso, (m) dinamico),
+  CMakeLists.txt + src/Main.cpp (versao 0.3.28 -> 0.3.29).
+Backups: *.r17.orig (Engine.hpp, Main.cpp, multiband.cpp, CMakeLists.txt).
+
+PROBLEMA
+--------
+Depois de DOIS rounds de calibracao com sinais sinteticos (R15: senos em
+regime; R16: sinais dinamicos "vocal-like"), o Ash Multiband (preset WILL)
+AINDA soava "muito grave" na vocal real do Ricardo, e os numeros da
+re-exportacao com 0.3.28 confirmaram: GRs reais B1 4,86 / B2 12,00 /
+B3 12,63 / B4 8,79 dB vs AU 14,13 / 18,75 / 14,60 / 7,74 dB. Ou seja, o
+nativo ainda sub-comprimia B1 em 9,3 dB e B2 em 6,7 dB; nivel geral +4,56 dB
+acima do AU; centroide 1215 Hz vs 2911 Hz do AU. O detector RMS do R16
+(3x mais lento) + piso -53 dB praticamente NAO moveu a vocal real em
+relacao a 0.3.27 (B1 5,53 -> 4,85; B2 11,84 -> 12,00). Sinais sinteticos
+NAO transferem: a vocal real e esparsa/com gaps e rajadas curtas, e o
+envelope por banda passa a maior parte do tempo bem abaixo do RMS.
+
+RE-MEDICAO (confirmada, script r17_measure.py — seguro p/ WAV int16 E
+float32, que era a armadilha do R16)
+-----------------------------------------------------------------------
+Niveis RMS por banda (Welch, crossovers 200/900/4000) e GRs implicitos
+(nivel seco inferido B1 -27,96 / B2 -19,06 / B3 -20,94 / B4 -30,70 dBFS):
+
+            AU alvo   0.3.24    0.3.27    0.3.28
+  B1         -42,08    -39,96    -33,49    -32,81   (GR AU 14,13)
+  B2         -37,80    -31,06    -30,90    -31,06   (GR AU 18,75)
+  B3         -35,54    -32,94    -32,95    -33,57   (GR AU 14,60)
+  B4         -38,44    -39,16    -39,16    -39,50   (GR AU  7,74)
+  geral      -31,86    -28,19    -27,23    -27,30
+  crest       22,73       -        21,46     21,53
+  centroide  2911 Hz      -        1301 Hz   1215 Hz
+
+  GRs reais: AU 14,13/18,75/14,60/7,74 | 0.3.24 12,00/12,00/12,00/8,45
+  | 0.3.27 5,53/11,84/12,01/8,46 | 0.3.28 4,86/12,00/12,63/8,80.
+  (0.3.24 foi medido pelo metodo de inversao da lei limitada, com GR
+  saturado em 12 dB nas tres primeiras bandas; os demais sao medicao
+  direta por Welch.)
+
+PSEUDO-DRY: O SINAL DE TESTE DESTA VEZ E A PROPRIA VOCAL
+--------------------------------------------------------
+Em vez de sintetizar uma vocal, o sinal de teste foi construido A PARTIR
+DO MP3 DO AU: a saida do AU foi dividida nas 4 bandas com o proprio banco
+LR4 do plugin e cada banda recebeu um ganho estatico igual ao GR implicito
+do AU (B1 +14,12, B2 +18,74, B3 +14,60, B4 +7,73 dB), iterado ate os
+niveis RMS por banda baterem os niveis secos inferidos dentro de 0,07 dB.
+O resultado (r17_pseudodry.f32, mono float32, 163,5 s) tem os niveis por
+banda da vocal seca e a temporizacao/gaps/espectro da vocal REAL.
+Dois pseudo-drys extras foram construidos da mesma forma a partir dos
+exports 0.3.24 (r17_pd24.f32) e 0.3.28 (r17_pd28.f32), com os mesmos
+niveis RMS por banda mas dinamicas diferentes, p/ validacao cruzada.
+
+LIMITACAO HONESTA DO PSEUDO-DRY: o GR variavel no tempo do AU foi
+"congelado" como ganho estatico, entao o pseudo-dry e MAIS LISO que a
+vocal seca verdadeira (crest 24,67 vs a seca real, desconhecida, mas
+certamente maior). Os GRs medidos nele sao um LIMITE SUPERIOR: a vocal
+real deve dar GRs um pouco MENORES. A validacao real continua sendo o
+re-export do Ricardo com 0.3.29 e uma nova medicao.
+
+DIAGNOSTICO: O DETECTOR, NAO A LEI
+----------------------------------
+Inversao do envelope efetivo (a partir dos GRs medidos e da lei):
+- Nativo (one-pole RMS 3x, R16) na vocal real: envelope efetivo B1 -38,25
+  / B2 -28,07 / B3 -24,55 / B4 -30,60 dBFS — ou seja, ~9-10 dB ABAIXO do
+  RMS seco em B1/B2. O detector one-pole "desliza" nos gaps: o sinal some
+  por dezenas de ms, o envelope cai, e quando a rajada volta ele ainda
+  esta subindo. O one-pole le picos esparsos, nao o nivel sustentado.
+- AU (implicito): envelope efetivo ~ o RMS seco em B2/B3/B4 (B1 -40,07 /
+  B2 -19,09 / B3 -21,86 / B4 -32,24) — o AU se comporta como se lesse
+  ~o RMS de longo prazo.
+- Nenhuma lei de "over" resolve isso: B1 tem o MAIOR over e o MENOR GR
+  relativo no AU. A diferenca esta no DETECTOR. A lei em regime (seno
+  constante) ja casa com o AU em B2/B3/B4 dentro de ~1 dB; so B1 estava
+  fora (23,63 vs 14,13 dB) — e o piso -53 dB ja resolve B1 em regime.
+
+O QUE FOI TESTADO (harness r17_harness.cpp, codigo REAL do plugin)
+------------------------------------------------------------------
+- Multiplicador do one-pole RMS (M=1/3/10/25): quase nao muda nada
+  (B1 15,99 -> 15,24 dB no pseudo-dry). O one-pole e insensivel a M
+  porque o problema nao e a constante de tempo, e sim a forma do filtro.
+- Piso (one-pole, M=3): F=-53 -> B1 15,73; F=-57 -> 18,43; F=-60 -> 20,35;
+  sem piso -> 25,55 dB (pseudo-dry). O piso em -53 tambem afeta B2
+  (thr -53,97 < -53, entao o thr efetivo de B2 e -53, nao -53,97).
+- Attack rapido/release lento one-pole (MA=1, MR=25): GRs 19,35/25,22/
+  24,54/19,86 dB — super-compressao massiva (o release lento segura os
+  picos). Assimetria one-pole NAO e a resposta. REJEITADO.
+- Hibrido max(one-pole rapido, RMS por janela): super-comprime
+  (W=500: 16,31/21,63/20,29/15,64) — o componente rapido domina.
+  REJEITADO.
+- *** RMS POR JANELA (media movel da potencia) — A SOLUCAO ***: o
+  envelope e a media da potencia numa janela deslizante de W ms, com
+  W = 8*(attack+release) ms (480 ms no WILL: 20+40 ms). Ele le o RMS de
+  longo prazo e e quase insensivel a dinamica de curto prazo:
+    W=100 -> 14,45/19,10/17,69/12,94 | W=250 -> 13,90/18,06/16,34/11,84
+    W=500 -> 13,71/17,88/16,01/11,20 | W=1000 -> 13,73/18,40/16,70/10,64
+    W=2000 -> 13,80/18,46/16,87/10,77 (pseudo-dry, F=-53; GRs dB).
+  Validacao nos TRES pseudo-drys (W=500, F=-53): AU 13,71/17,88/16,01/
+  11,20 | ASH24 13,38/17,84/15,81/11,27 | ASH28 13,24/17,62/15,74/11,18
+  — dispersao <= 0,47 dB por banda. O detector e quase insensivel a
+  dinamica da fonte. (O one-pole tambem e consistente entre os tres
+  pseudo-drys — mas os tres compartilham a dinamica achatada das fontes
+  comprimidas; isso NAO prova que o gap de transferencia p/ a seca real
+  e pequeno. A janela RMS deve ter gap pequeno porque le o RMS de longo
+  prazo, que e identico p/ pseudo-dry e seca real por construcao — mas
+  isso e raciocinio, nao medicao.)
+
+O QUE MUDOU (src/Engine.hpp)
+----------------------------
+1. Detector do Multiband: o one-pole de potencia (mbEnv2 com cA/cR 3x)
+   foi substituido por um RMS POR JANELA: historia circular de potencia
+   (mbPowHist, mbPowSum, mbPowIdx — novos campos em Insert), janela
+   mbW = clamp(8*(attack+release), 50, 2000) ms (480 ms no WILL).
+   mbEnv2 = media da potencia na janela; mbEnv = sqrt(mbEnv2).
+   resetFx() limpa a historia. Os knobs de attack/release agora definem
+   o COMPRIMENTO da janela (nao constantes de envelope); a balistica
+   antiga (rampa/decaimento one-pole) nao existe mais.
+2. Piso: mantido em -53 dB (ashMbEffThr). Com a janela RMS, B1 fica em
+   ~13,7 dB (AU 14,13); piso -57 daria ~16,5 dB, demais.
+3. Lei: INALTERADA (soft-knee ilimitada do R13: GR = over*(over+compEff)/
+   (over+head), compEff = min(comp, head)). Preset WILL INALTERADO
+   (crossovers 200/900/4000, thr -68,91/-53,97/-51,33/-51,84, head 30,
+   attack 20, release 40, pre/post 0, comp 0, EQ 0). Curva de transferencia
+   da UI inalterada (lei estatica, independente do detector).
+
+RESULTADOS (pseudo-dry, codigo REAL, harness r17_harness_real)
+--------------------------------------------------------------
+  AU alvo:            14,13 / 18,75 / 14,60 / 7,74 dB | geral -15,46 | crest 22,73
+  0.3.28 (one-pole):  15,73 / 20,72 / 19,24 / 14,44  | geral -15,76 | crest 24,64
+  0.3.29 (janela):    13,73 / 17,89 / 16,01 / 11,23  | geral -16,31 | crest 25,82
+  (GRs por banda dB; "geral" = nivel RMS da saida em dBFS; pseudo-dry de
+  entrada: RMS -16,38 dBFS, crest 24,67. Os tres pseudo-drys dao
+  13,71-13,24 / 17,88-17,62 / 16,01-15,74 / 11,20-11,18 dB.)
+  Diferenca 0.3.29 vs AU: B1 -0,40 | B2 -0,86 | B3 +1,41 | B4 +3,49 dB;
+  geral -0,85 dB. ANTES (0.3.28 na vocal REAL): B1 -9,27 | B2 -6,74 |
+  B3 -1,97 | B4 +1,06 dB; geral +4,56 dB.
+  Ou seja: no pseudo-dry, B1/B2 passam de ~9/7 dB de erro p/ <1 dB.
+  O erro restante e B4 (+3,5 dB) e B3 (+1,4 dB).
+
+PREVISAO P/ A VOCAL REAL (com base nos deltas medidos entre versoes)
+--------------------------------------------------------------------
+O sinal in-test do teste (m) — mais "pico" que a vocal real (harmonicos
+travados em fase) — da GRs 11,14/16,36/13,88/7,76 dB com o detector por
+janela. A vocal real deve cair ENTRE o in-test (pico demais) e o
+pseudo-dry (liso demais): B1 ~12-14, B2 ~17-18, B3 ~14-16, B4 ~8-11 dB
+vs AU 14,13/18,75/14,60/7,74. Previsao: B1/B2 dentro de ~2 dB do AU
+(antes: -9,3/-6,7 dB), B3 dentro de ~1,5 dB, B4 possivelmente +1 a +3,5 dB
+acima do AU (residual conhecido). O nivel geral deve cair de +4,56 dB
+p/ ~+1 dB acima do AU, e o "muito grave" deve sumir em grande parte
+(B1 e B2 sao as bandas que estavam +9,3/+6,7 dB acima do AU).
+
+RESIDUAIS CONHECIDOS (a confirmar no re-export)
+-----------------------------------------------
+- B4 super-comprime ~+3,5 dB no pseudo-dry (banda mais "spiky"; seu
+  nivel seco e o mais incerto da calibracao). No sinal in-test, B4 casa
+  com o AU (7,76 vs 7,74 dB) — o overshoot pode ser especifico da
+  dinamica lisa do pseudo-dry, nao do detector. Se o re-export confirmar
+  B4 alto, o proximo ajuste e um teto de GR por banda ou um detector
+  mais rapido so p/ B4.
+- B3 +1,4 dB no pseudo-dry.
+- Crest de saida ~+3 dB acima do AU no pseudo-dry (a janela lenta deixa
+  passar picos; na vocal real o crest do one-pole era 21,53 vs AU 22,73,
+  entao o pseudo-dry provavelmente exagera esse gap — nao provado).
+- Os primeiros W ms de um render sub-comprimem enquanto a janela enche
+  (desprezivel num render longo; os 20 s iniciais de silencio da musica
+  enchem a janela antes da vocal entrar).
+- Presets de fabrica (Gentle Master, Vocal Control, Bass Tightening)
+  NAO foram reafinados — o detector por janela muda o comportamento
+  deles em material dinamico (mesma ressalva do R16).
+
+TESTES
+------
+(a) a (d), (f) a (k): inalterados, passam. (c) lei de ganho passa com os
+mesmos valores (sinal constante: a janela RMS de uma constante e a
+constante apos o enchimento). (e) balistica REESCRITA p/ a janela RMS
+(rajada 1,5 s; 20 ms ~0; 250 ms ~-1,8; regime ~-3,2; off+40 ms segura
+~-3,0; off+240 ms ~-1,8; off+600 ms ~0). (l) piso: valores atualizados
+(B1 -10,06 / B2 -16,18 / B3 -13,94 / B4 -8,38 dB; equivalencia
+-68,91 == -53,0 exata). (m) dinamico: faixas atualizadas p/ os valores
+medidos com a janela (B1 11,14 / B2 16,36 / B3 13,88 / B4 7,76 dB).
+Resultado: 38/38 testes passam (build fresco build-core21, cmake
+-DASH_CORE_ONLY=ON -DCMAKE_BUILD_TYPE=Release, ctest 6,48 s; native_multiband
+0,95 s). (a)-(d), (f)-(k) inalterados; (e) balistica reescrita p/ a janela
+(20 ms ~0; 250 ms -1,81; regime -3,17; off+40 ms -2,99; off+240 ms -1,77;
+off+600 ms 0); (l) piso B1 -10,06 / B2 -16,18 / B3 -13,94 / B4 -8,38 dB
+(equivalencia -68,91 == -53,0 exata); (m) dinamico B1 11,14 / B2 16,36 /
+B3 13,88 / B4 7,76 dB (AU 14,13/18,75/14,60/7,74).
+
+LIMITES HONESTOS
+----------------
+- O pseudo-dry e uma aproximacao (GR variavel do AU congelado como ganho
+  estatico; seus GRs sao um limite superior). A validacao real e o
+  Ricardo re-exportar o A/B com 0.3.29 e a gente re-medir.
+- Binario macOS NUNCA executado aqui (Linux VM); verificacao estrutural
+  apenas (Mach-O 64-bit x86_64, LC_VERSION_MIN_MACOSX 10.13,
+  AudioUnit.framework linkado, strings presentes, md5 identico).
+- Build GUI Windows NAO validado no MSVC.
+- O gap de transferencia do detector por janela p/ a seca real NAO foi
+  medido — e raciocinio (a janela le o RMS de longo prazo, igual p/
+  pseudo-dry e seca real por construcao), nao medicao.
+
+COMO TESTAR (Ricardo)
+---------------------
+1. Instalar o .app 0.3.29 (substituir o 0.3.28).
+2. No projeto da vocal: garantir que o Ash Multiband (nativo, preset
+   WILL) esta ON na faixa e o AU multiband esta BYPASSADO/removido.
+3. Exportar a mesma vocal (mesmo trecho) e mandar o MP3.
+4. Se ainda soar grave demais, o proximo passo e medir e ajustar B1/B4;
+   se soar perto do AU, o trabalho esta feito.

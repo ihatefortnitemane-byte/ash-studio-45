@@ -1,0 +1,166 @@
+ASH Studio 45 — Round 16 (v0.3.28) — Recalibracao do Ash Multiband (WILL)
+================================================================================
+Data: 2026-12-06. Base: v0.3.27 (Round 15). Objetivo: corrigir o overshoot do
+Round 15 — o piso de -55 dB deixou a banda 1 +8,6 dB acima do AU na vocal real.
+
+1) RE-MEDICAO (confirmada, nao confiada)
+----------------------------------------
+Re-decodei os 3 MP3s (estereo, media dos canais — nunca downmix mono, que
+soma +3,01 dB) e confirmei todos os numeros do briefing a <0,01 dB:
+- AU (aumultibandcompressor.mp3, md5 bbe2edc63f430a164106542f7ec96d7d):
+  peak -9.14, RMS -31.86, crest 22.73 dBFS; bandas B1 -42.09, B2 -37.81,
+  B3 -35.54, B4 -38.44; centroide 2911 Hz; primeiros 36 s em silencio.
+- ASH24 (0.3.24, lei limitada): peak -5.78, RMS -28.19, crest 22.41;
+  bandas -39.96/-31.06/-32.94/-39.16; centroide 1588 Hz.
+- ASH27 (0.3.27, lei ilimitada + piso -55): peak -5.77, RMS -27.23,
+  crest 21.46; bandas -33.49/-30.90/-32.95/-39.16; centroide 1301 Hz.
+- ASH27 vs AU: +4,63 dB no geral (PIOR que os +3,67 dB do 0.3.24);
+  por banda +8,59/+6,90/+2,59/-0,72 dB.
+- GRs por banda (vocal seca inferida B1 -27,96 / B2 -19,06 / B3 -20,94 /
+  B4 -30,70 dBFS, inversao da lei limitada do 0.3.24 — ver secao 2):
+  AU (alvo) B1 14,13 / B2 18,75 / B3 14,60 / B4 7,74 dB;
+  ASH27 (real) B1 5,53 / B2 11,84 / B3 12,01 / B4 8,45 dB.
+  Ou seja, o 0.3.27 SUB-comprime B1 em 8,6 dB, B2 em 6,9 dB, B3 em 2,6 dB;
+  B4 casa. O piso -55 ESTOUROU a banda 1: ela foi de +2,12 dB (0.3.24)
+  para +8,59 dB (0.3.27) acima do AU.
+
+2) POR QUE O PISO ESTOUROU (a licao do Round 15)
+------------------------------------------------
+O Round 15 calibrou o piso com o detector de PICO + harness de senos em
+regime. Os dois estavam errados p/ a vocal real:
+- O detector de pico le ~8-11 dB ABAIXO do RMS nas bandas graves da vocal.
+  Invertendo os GRs medidos do ASH27 pela lei, o envelope efetivo do
+  detector de pico na vocal real e B1 -39,06 / B2 -29,32 / B3 -29,08 /
+  B4 -34,30 dBFS — isto e, 11,1 / 10,3 / 8,1 / 3,6 dB abaixo do RMS seco.
+  A vocal e esparsa/gated (na secao ativa, a maioria das janelas de 20 ms
+  esta 10-35 dB abaixo do RMS; os bursts sao curtos) e o envelope de pico
+  (attack 20 ms) nao acompanha os bursts. O harness de senos em regime nao
+  tem gaps/bursts, por isso superestimou o GR em ~7-8,5 dB — a licao do
+  Round 15, confirmada aqui: NAO calibrar com senos em regime.
+- O AU se comporta como se lesse ~o RMS: invertendo os GRs medidos do AU
+  pela mesma lei, o envelope efetivo do AU e B1 -40,08 / B2 -19,10 /
+  B3 -21,86 / B4 -32,24 dBFS — isto e, ~0 / -0,9 / -1,5 dB do RMS seco
+  nas bandas 2/3/4 (a banda 1 do AU le ~12 dB abaixo do RMS, como o
+  detector de pico — mas la o threshold verdadeiro -68,91 compensa).
+- Conclusao: o problema era o DETECTOR, nao (so) o piso. Na banda 1, o
+  detector de pico e o AU leem quase o mesmo envelope (-39,06 vs -40,08);
+  a diferenca de GR (5,53 vs 14,13) vem INTEIRA do piso (-55 vs -68,91).
+  Nas bandas 2/3 o detector de pico e que esta errado (le 7-10 dB baixo).
+
+3) O QUE MUDOU (src/Engine.hpp; src/Main.cpp so o comentario da curva)
+------------------------------------------------------------------------
+- Detector RMS (potencia) no lugar do detector de pico, no case Multiband
+  de effectBlock: mbEnv2[b] segue max(L^2, R^2) (deteccao ligada, como
+  antes, mas no dominio da potencia) e mbEnv[b] = sqrt(mbEnv2[b]) continua
+  sendo a amplitude p/ a lei e o display nao mudarem de unidade. Novo
+  campo mbEnv2[4] no Insert (Engine.hpp) + reset em resetFx().
+- Constantes do detector 3x mais lentas que os knobs de attack/release
+  (60/120 ms efetivos no WILL, knobs 20/40 ms). Com as constantes dos
+  knobs, o envelope segue o RMS de curto prazo, que flutua, e a
+  convexidade da lei empurra o GR +3-5 dB acima do valor em regime; com
+  3x o envelope efetivo fica ~o RMS seco, como o do AU. Medido no harness:
+  detector RMS 1x -> GRs B1 18,7 / B2 21,3 / B3 17,8 / B4 13,7;
+  detector RMS 3x -> B1 17,3 / B2 19,7 / B3 15,9 / B4 12,0 (sinal sparse v1).
+  Um detector 10x mais lento (200/400 ms) foi testado e descartado: mal
+  melhora B4 e deixaria o compressor lento demais p/ vocal (o AU tem
+  attack 20 ms e nao soa lento).
+- Piso do threshold efetivo (ashMbEffThr): -55 -> -53 dB. A conta em
+  regime daria -57 dB p/ a banda 1 do WILL (RMS seco -27,96, GR do AU
+  14,13 dB), mas o detector ainda carrega um boost dinamico de ~+2-3 dB
+  em material vocal, e o piso compensa esse boost na banda 1. Bandas 2/3/4
+  nao sao afetadas pelo piso (thresholds acima dele).
+- Valores do preset WILL NAO MUDARAM (exatos do WILL.aupreset: crossovers
+  200/900/4000 Hz; thresholds -68,91/-53,97/-51,33/-51,84 dB; headroom 30;
+  attack 20 ms; release 40 ms; pre/post 0; comp 0; EQ 0). Formato de
+  projeto continua v17.
+- A curva de transferencia no editor (Main.cpp) usa o mesmo piso (-53 dB).
+
+4) NUMEROS DO HARNESS — ANTES/DEPOIS EM SINAL DINAMICO
+-------------------------------------------------------
+Sinais vocal-like gerados p/ esta rodada (formantes + vibrato + ruido de
+respiracao + envelope silabico + gate de frase + mascara de consoantes,
+com o RMS por banda calibrado p/ os niveis secos inferidos). O sinal de
+referencia e o "sparse-4" (bursts 40-120 ms, gaps 150-500 ms, chao de
+-23 dB nos gaps — a distribuicao de RMS em janelas de 20 ms casa com a
+da vocal real na secao ativa). GRs por banda (Welch, mesma metodologia
+dos MP3s); alvos do AU: B1 14,13 / B2 18,75 / B3 14,60 / B4 7,74 dB.
+  sinal      | 0.3.27 (pico + piso -55) | 0.3.28 (RMS 3x + piso -53)
+  -----------+--------------------------+---------------------------
+  sparse-4   | 13,83 / 16,45 / 12,07 / 9,36  | 14,22 / 18,53 / 15,94 / 11,51
+  dense      | 15,56 / 18,02 / 13,41 / 10,38 | 15,03 / 19,26 / 16,72 / 12,80
+  sparse v1  | 13,70 / 16,11 / 11,16 / 8,54  | 14,47 / 18,74 / 15,90 / 11,97
+  sparse-3   | 13,85 / 16,53 / 11,40 / 9,01  | 15,29 / 19,88 / 16,64 / 11,72
+  Erros vs AU (sparse-4): B1 +0,09 / B2 -0,22 / B3 +1,34 / B4 +3,77 dB.
+  (0.3.27: B1 -0,30 / B2 -2,30 / B3 -2,53 / B4 +1,62 — mas na vocal REAL
+  o 0.3.27 errava B1 em -8,6 e B2 em -6,9 dB; o sintetico subestima o erro
+  do detector de pico porque seus bursts sao mais longos que os da vocal.)
+  Nivel geral (sparse-4): 0.3.27 OUT RMS -30,22 (AU -31,86: +1,64 dB);
+  0.3.28 OUT RMS -32,98 (AU -31,86: -1,12 dB). Na vocal real o 0.3.27
+  estava +4,63 dB alto; a previsao em regime p/ o 0.3.28 e erro <~1,5 dB.
+  Previsao em regime (detector RMS = RMS seco, piso -53): B1 12,82 /
+  B2 18,78 / B3 15,29 / B4 8,73 dB vs AU 14,13/18,75/14,60/7,74
+  (B1 fica ~1,3 dB abaixo em regime; o boost dinamico cobre a diferenca).
+  LIMITES CONHECIDOS: (a) a banda 4 sai ~+4 dB sobre-comprimida vs o AU
+  no harness (11,5 vs 7,74) — o detector RMS responde mais aos bursts de
+  sibilancia/respiracao que o AU; o nivel seco da banda 4 e o mais incerto
+  da calibracao (a inversao da lei limitada nao satura la). (b) o crest do
+  output fica maior que o do AU (28,1 vs 22,73 no sparse-4) — o detector
+  nao captura os picos tao bem quanto o do AU. (c) os sinteticos nao
+  reproduzem exatamente a dinamica da vocal real (o envelope de pico da
+  vocal real le 8-11 dB abaixo do RMS; nenhum sintetico reproduziu isso
+  — por isso a calibracao final usa a conta em regime + o boost medido,
+  e nao so o harness).
+
+5) TESTES (tests/multiband.cpp)
+-------------------------------
+- (c): comentario atualizado — o detector RMS le o RMS do seno
+  (pico/sqrt(2)); valores 0 / -6,66 / -23,99 dB (constantes) e seno -4,66 dB.
+- (e) balistica: reescrita p/ o detector 3x mais lento (loop ate 1,0 s,
+  ponto off+120 ms): 2 ms -0,00 / 20 ms -0,65 / regime -3,42 /
+  off+2 ms -3,57 / off+40 ms -2,86 / off+120 ms -1,55 / off+400 ms -0,00 dB.
+- (l) piso: piso -53 dB, detector RMS 3x; valores medidos B1 -10,65 /
+  B2 -16,84 / B3 -14,63 / B4 -8,96 dB; equivalencia do piso exata:
+  thr -68,91 == thr -53,0 (-10,63 vs -10,63 dB).
+- (m) NOVO: detector RMS em sinal dinamico vocal-like gerado no teste
+  (por banda, RMS calibrado p/ os niveis secos), GR medido por Welch com
+  o mesmo banco LR4 do plugin: B1 15,41 / B2 21,11 / B3 18,10 / B4 10,38 dB
+  (o sinal in-test e mais "pico" que o do harness, por isso fica ~1-3 dB
+  acima; as faixas travam o comportamento medido +- 2 dB e o teste falha
+  com o detector de pico antigo em B1/B2).
+- Todos os 38 testes passam (build fresco, ver secao 6).
+
+6) VERIFICACAO
+--------------
+- Core tests: 38/38 em build fresco (/tmp substituido por
+  ~/workspace/daw/r16-work/build-core20; ctest 6,55 s).
+- macOS .app via osxcross: Mach-O 64-bit x86_64, LC_VERSION_MIN_MACOSX
+  10.13, AudioUnit.framework linkado, strings "Ash Multiband" e
+  "WILL (Lil Peep Vocals)", versao 0.3.28, bit executavel, md5 identico
+  build/copia/zip. (Detalhes no relatorio de entrega.)
+- Backups: *.r16.orig (Engine.hpp, Main.cpp, multiband.cpp, CMakeLists.txt).
+
+7) LIMITES HONESTOS
+-------------------
+- Sem a vocal seca, a calibracao e guiada pelas estatisticas de saida do
+  AU + sinais dinamicos vocal-like; os niveis secos por banda (B2/B3 em
+  especial) dependem da inversao da lei limitada do 0.3.24 e tem incerteza
+  de alguns dB. A validacao REAL e o Ricardo re-exportar o A/B com o
+  0.3.28 e a gente re-medir — se a banda 4 sair muito escura (falta de
+  agudo) ou o geral sair muito quieto, o proximo ajuste e no detector da
+  banda 4 / no piso, nao nos valores do preset WILL.
+- O DSP exato da Apple continua fechado; o modelo (detector RMS 3x + lei
+  soft-knee ilimitada + piso -53) e o que melhor explica as evidencias.
+- Binario macOS nunca executado aqui; build GUI Windows nao validado no MSVC.
+- Os presets de fabrica (Gentle Master, Vocal Control, Bass Tightening)
+  comprimem MAIS em material dinamico com o detector RMS (o envelope RMS
+  le mais alto que o de pico) — nao foram re-afinados nesta rodada.
+- O detector 3x mais lento muda a balistica percebida dos knobs de
+  attack/release (60/120 ms efetivos no WILL); os knobs continuam
+  controlando os tempos relativos.
+
+Arquivos desta rodada:
+- src/Engine.hpp (detector RMS + mbEnv2 + piso -53 + comentarios)
+- src/Main.cpp (comentario da curva: piso -53; versao 0.3.28)
+- tests/multiband.cpp (testes (c)/(e)/(l) atualizados + (m) novo)
+- CMakeLists.txt (versao 0.3.28)
+- ASH45-PATCH-NOTES-ROUND16.txt (este arquivo)

@@ -1,7 +1,7 @@
 #include "Engine.hpp"
 #include "Project.hpp"
+#include "TestTemp.hpp"
 #include <cassert>
-#include <filesystem>
 #include <cmath>
 
 struct TestInstrument final : ash::InstrumentRenderer {
@@ -22,8 +22,8 @@ int main(){
  ash::Project p; ash::Track t{"VSTi Track"};t.instrumentDescription="<PLUGIN/>";t.instrumentName="Test Synth";t.instrumentState={9,8,7};
  ash::MidiPattern pattern;pattern.notes.push_back({0.0,1.0,60,100});p.midiPatterns.push_back(pattern);
  ash::Clip clip;clip.name="MIDI";clip.midiClip=true;clip.midiPatternIndex=0;clip.midiDuration=4;clip.midiTempo=120;t.clips.push_back(clip);p.tracks.push_back(t);
- auto path=(std::filesystem::temp_directory_path()/"ash45_instrument_persistence.ash45n").string();
- ash::saveProject(path,p);auto loaded=ash::loadProject(path);std::filesystem::remove(path);
+ auto path=ash_test::tmpFile("ash45_instrument_persistence.ash45n");
+ ash::saveProject(path,p);auto loaded=ash::loadProject(path);ash_test::removeFile(path);
  assert(loaded.tracks.size()==1);assert(loaded.tracks[0].instrumentDescription=="<PLUGIN/>");assert(loaded.tracks[0].instrumentName=="Test Synth");assert((loaded.tracks[0].instrumentState==std::vector<uint8_t>{9,8,7}));
  // The Engine invokes the track instrument for MIDI clips and routes its audio to master.
  ash::Engine e;e.rate=44100;e.tempo=120;e.tracks.push_back(std::move(t));e.midiPatterns=p.midiPatterns;

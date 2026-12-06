@@ -1,8 +1,8 @@
 #include "Engine.hpp"
 #include "Project.hpp"
+#include "TestTemp.hpp"
 #include <cassert>
 #include <cmath>
-#include <filesystem>
 #include <iostream>
 int main(){
  using namespace ash;
@@ -21,7 +21,7 @@ int main(){
  assert(near(samplerEnvelopeLevel(.250,.2,5,10,20,.2,100),.1));
  assert(near(samplerEnvelopeLevel(.300,.2,5,10,20,.2,100),0.0));
  Project p; Track t{"808"};t.samplerTrack=true;t.samplerLoaded=true;t.samplerAttackMs=12.5;t.samplerHoldMs=18;t.samplerDecayMs=240;t.samplerSustain=.35;t.samplerReleaseMs=650;t.samplerCutSelf=true;t.samplerSample.rate=44100;t.samplerSample.l.assign(32,.25);p.tracks.push_back(t);
- auto path=(std::filesystem::temp_directory_path()/"ash45-sampler-envelope-v13.ash45n").string();saveProject(path,p);auto q=loadProject(path);std::filesystem::remove(path);
+ auto path=ash_test::tmpFile("ash45-sampler-envelope-v13.ash45n");saveProject(path,p);auto q=loadProject(path);ash_test::removeFile(path);
  const auto& got=q.tracks.at(0);assert(near(got.samplerAttackMs,12.5));assert(near(got.samplerHoldMs,18));assert(near(got.samplerDecayMs,240));assert(near(got.samplerSustain,.35));assert(near(got.samplerReleaseMs,650));assert(got.samplerCutSelf);
  // Exercise the actual sampler render path: ADSR shapes a constant sample and a
  // zero-velocity following note still chokes the preceding voice via Cut Self.

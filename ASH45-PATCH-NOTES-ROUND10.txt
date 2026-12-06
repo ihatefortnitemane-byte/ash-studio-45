@@ -1,0 +1,26 @@
+v0.3.22: Testes do motor sem std::filesystem — o job macOS do CI volta a compilar.
+- ACHADO CORRIGIDO (fora do escopo no Round 9): o job macOS do CI compila TODOS
+  os targets com CMAKE_OSX_DEPLOYMENT_TARGET=10.13, mas std::filesystem so
+  existe a partir do macOS 10.15 — o job falharia no build dos testes mesmo com
+  runner disponivel. O Round 9 citou 3 arquivos; na verdade eram 13: bus_slots,
+  expanded, extended, hosting, instrument_integration, midi, piano_slide,
+  project_format, recording, sampler_envelope, selection, variants, workflow.
+- Novo tests/TestTemp.hpp (mesmo padrao do fix macOS em Project.hpp): no Windows
+  mantem std::filesystem::temp_directory_path/remove/file_size (comportamento
+  identico); fora do Windows usa TMPDIR ou /tmp + std::remove (cstdio) e
+  fopen/fseek/ftell para o tamanho, e sourceFile(__FILE__, rel) no lugar de
+  path(__FILE__).parent_path() para os fixtures (old_v13.ash45n, old_rack_v13).
+  Os helpers locais tmpFile() de hosting.cpp e recording.cpp (que diziam
+  "portable" mas usavam std::filesystem) foram removidos em favor do header.
+- Versao 0.3.21 -> 0.3.22 (CMakeLists.txt, About, getApplicationVersion).
+- Verificacao: 37/37 core tests passam no build Linux novo (/tmp/ash45-core11);
+  testes recompilados com osxcross (SDK 11.3, deployment target 10.13) e o link
+  passa — nenhum simbolo std::filesystem restante fora do ramo _WIN32 do
+  TestTemp.hpp (grep em tests/*.cpp e src/* confirma; Project.hpp so usa
+  std::filesystem sob #ifdef _WIN32, como antes). Nenhum teste foi executado
+  no macOS aqui (binario macOS nao roda no Linux) — a prova real continua sendo
+  o job macOS do CI ou o Hackintosh do Ricardo.
+- O que NAO mudou: o app em si nao usa std::filesystem fora do Windows, entao
+  o .app v0.3.21 ja instalado no Hackintosh nao precisa ser trocado por causa
+  desta correcao — so o codigo-fonte (v8.6) importa, para o GitHub/CI.
+- Backups *.testfs.orig ao lado de cada arquivo alterado.

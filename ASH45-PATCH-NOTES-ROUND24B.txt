@@ -1,0 +1,116 @@
+ASH45-PATCH-NOTES-ROUND24B.txt — Round 24B (EXPERIMENTAL, v0.3.34)
+================================================================================
+Date: 2026-12-06. Goal: build the Round 24 Path 2 version (staggered LR4
+filterbank + limited law, recalibrated comps) as an EXPERIMENTAL 0.3.34 so
+Ricardo can HEAR it himself. He asked for it explicitly ("quero que vc faca
+as alteracoes novas pra eu testar") after Round 24 concluded that neither
+path improves the vocal on prediction and 0.3.32 stays the best.
+BASELINE: stable 0.3.32 (NOT the experimental 0.3.33 m10 — the tree was at
+0.3.32 when this round started; the m10 code was never in this tree).
+
+WHAT CHANGED (3 things only — law and detector UNCHANGED)
+1. STAGGERED LR4 FILTERBANK (src/Engine.hpp, case FX::Multiband in
+   effectBlock + new constant ashMbStag[6]):
+   Each crossover edge now has its OWN cutoff, derived from the nominal
+   crossover by the R24 fit ratios (measured on the AU's test-signal
+   exports, files 01+04):
+     LP1 = 1.105 x fc1 (221 Hz at WILL 200), HP2 = 1.410 x fc1 (282 Hz),
+     LP2 = 0.877 x fc2 (789 Hz at WILL 900), HP3 = 1.433 x fc2 (1290 Hz),
+     LP3 = 1.073 x fc3 (4290 Hz at WILL 4000), HP4 = 1.265 x fc3 (5058 Hz).
+   Each edge stays LR4 (2 cascaded Q=0.7071 RBJ biquads — the native's
+   existing topology, just independent cutoffs). The ratios scale with the
+   nominal crossovers, so the crossover knobs keep working and the WILL
+   preset (200/900/4000) reproduces the fitted cutoffs exactly. The preset
+   format is UNCHANGED (still v17, same 17-float layout).
+   A monotonic guard forces the 6 cutoffs strictly increasing (min 10 Hz
+   gap) for pathological user settings (e.g. fc1=200, fc2=210 would give
+   HP2=282 > LP2=184 without it — B2 would go silent); at the WILL preset
+   the guard is a no-op. coefficients() still clamps to [20, sr*0.45].
+   The gaps (221-282, 789-1290, 4290-5058 Hz) reproduce the AU's summed
+   response dips: -5.7 dB at 900 Hz, ~-2 dB across the mids (file 01).
+2. WILL COMPS recalibrated (R24 coordinate descent, r24_cal.py):
+   B1 18.0 / B2 22.1 / B3 12.7 / B4 9.7 dB (was 0.3.32's 18.5/27.2/15.5/9.7).
+   Everything else in WILL stays EXACT from the .aupreset file (thresholds
+   -68.91/-53.97/-51.33/-51.84, crossovers 200/900/4000, headroom 30,
+   attack 20, release 40, pre/post 0, EQ 0).
+3. KEPT: the LIMITED gain law (GR = comp*min(over/head, 1)) and the PEAK
+   detector (0.3.32's). The R24 table law was NOT ported (Path 1 regressed
+   the vocal by ~15 dB — a sine-calibrated law does not transfer to the
+   dynamic vocal). Version bumped 0.3.32 -> 0.3.34 (CMakeLists.txt +
+   Main.cpp About + getApplicationVersion).
+
+PORT VERIFICATION (driver r24b_measure.cpp, against production headers)
+- The production code is BIT-IDENTICAL to the R24 harness (bankMode 1,
+  lawMode 0, xo 221/282/789/1290/4290/5058, comps 18.0/22.1/12.7/9.7) on
+  r18_dry.f32: max|diff| 0.0, corr 1.000000.
+- File-01 sweep (comp=0) vs AU: rms 0.47 dB, max 1.28 dB (worst 3150 Hz
+  +1.28) — exactly the R24 harness fit.
+- Vocal prediction (r24_cal method: DRY constants + LR4-split out, F =
+  1.53/1.35/1.26/0.82): harness GRs 21.54/25.31/18.48/6.50 dB ->
+  predicted real GRs 14.08/18.75/14.66/7.93 vs AU targets
+  14.13/18.75/14.60/7.73 -> TOTAL GR ERROR 0.32 dB (0.3.32: 0.57 dB).
+
+CORRECTION TO THE R24 REPORT (found while verifying this port)
+- The stored out_cal.f32 in r24/ was STALE: r24_cal.py overwrites it on
+  EVERY evaluate() call, including rejected candidates, so the file on
+  disk came from a rejected candidate, not the final comps. Re-running the
+  R24 harness binary with the final comps gives overall -33.61 dBFS (not
+  -34.01) and is bit-identical to this production build. The spectrum
+  prediction in the R24 notes was computed from the stale file and is
+  WRONG in the highs. CORRECTED spectrum prediction (delta method, same
+  script, correct file):
+  - Dip improves: 250 Hz -3.65 -> -1.38, 315 Hz -3.83 -> -1.06 dB; deep
+    sub improves slightly (50 Hz -4.00 -> -3.56).
+  - New residuals: 400 Hz +1.58, 500 Hz +1.91, 800 Hz -1.57, 1000 Hz
+    -3.07, 1250 Hz -1.49, 2000 Hz +1.04, 2500 Hz +2.27, 5000 Hz -1.47 dB.
+  - Air 10-16k -0.08 dB (was -0.03 in 0.3.32 — the BRILHO IS PRESERVED,
+    not -0.99 dB as the stale file said); highs 4-16k -0.17 dB (not
+    -1.03); presence 2-5k +1.54 dB (was +0.88).
+  - Total 1/3-octave abs deviation: 33.66 -> 33.94 dB (essentially
+    UNCHANGED, not 33.63 -> 38.69 dB).
+  - Predicted overall -32.11 dBFS (AU -31.86, -0.25 dB — INSIDE +/-0.5 dB,
+    not -32.46/-0.60 dB).
+  The corrected verdict on Path 2: it is a TRADE, not a clear regression —
+  the dip improves and the brilho is preserved, but new problems appear at
+  400-500 Hz (+1.6/+1.9) and 800-1250 Hz (-1.5/-3.1/-1.5). It still fails
+  the R21/R22 criterion (b) (new residuals > 1 dB), so 0.3.32 stays the
+  STABLE version and 0.3.34 is EXPERIMENTAL. The real validation is
+  Ricardo's re-export + his ear.
+
+TESTS — 38/38 PASS (fresh build r16-work/build-core26, ctest 6.22 s)
+- (a) unity magnitude: the staggered bank is deliberately NOT flat — the
+  expected magnitudes are now the harness-measured values (default
+  insert, crossovers 200/1000/5000): 50 Hz 0.9984, 200 Hz 0.7999, 500 Hz
+  0.8426, 1000 Hz 0.5136 (-5.79 dB, inside the 877-1433 gap), 2000 Hz
+  0.8211, 3100 Hz 0.9163, 5000 Hz 0.8082, 8000 Hz 0.8778, 12000 Hz 0.9839
+  (tolerance +-0.06 each). GR zero still exact.
+- (d) broadband reconstruction: 0.8415 (-1.50 dB) — the 1000 Hz tone sits
+  in the gap (was ~1.0 with the flat LR4).
+- (l) sine GRs with WILL: B1 -18.00 (capped), B2 -22.10 (capped), B3
+  -11.80, B4 -6.06; no-floor check -18.00 vs -14.09 (diff 3.91 dB).
+- (m) dynamic GRs with WILL: B1 18.51, B2 21.85, B3 13.14, B4 8.47 dB.
+- variants.cpp unity reconstruction: 0.5780 (-4.76 dB) — the two sines
+  (912/1544 Hz) sit in/near gap 2; the 70 Hz band-GR check is unchanged
+  (B1 -2.67 < B4 -0.00).
+- (h)/(i) WILL comps updated to 18.0/22.1/12.7/9.7. (b), (c), (c2), (e),
+  (f), (g), (j), (k) pass UNCHANGED (DC/low-frequency signals are not
+  affected by the bank change).
+
+BUILD / DELIVERABLES
+- macOS .app via osxcross (see below for verification).
+- ~/workspace/daw/ASH45-macos-x86_64-v0.3.34.zip + source zip
+  ~/workspace/daw/ASH45-patched-v8.18-2026-12-06.zip (0 *.orig files).
+- 0.3.32 zips (ASH45-macos-x86_64-v0.3.32.zip + ASH45-patched-v8.16-
+  2026-12-06.zip) untouched — the revert path. Revert: reinstall the
+  0.3.32 .app zip or apply the v8.16 source zip over the tree.
+- Backups: *.r24b.orig (Engine.hpp, Main.cpp, CMakeLists.txt,
+  FactoryPresets.hpp, multiband.cpp, variants.cpp).
+
+HONEST LIMITS
+- macOS binary never executed here (structural verification only).
+- The real-vocal numbers above are PREDICTIONS (harness + F factors),
+  not measurements — the real test is Ricardo's re-export with 0.3.34.
+- The -SECO dry control export is STILL missing (requested 2026-12-06);
+  the filterbank findings rest on the self-consistent test-signal
+  measurements (file 02 vs file 04 agree within ~0.3 dB).
+- Windows GUI build still NOT validated on MSVC.

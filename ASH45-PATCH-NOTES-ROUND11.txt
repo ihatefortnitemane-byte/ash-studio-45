@@ -1,0 +1,103 @@
+# ASH Studio 45 — Notas da Rodada 11 (v0.3.23)
+
+Data: 2026-12-05. Base: v0.3.22 (AU 0.3.21 + testfs 0.3.22).
+Problemas: (a) drag-and-drop de áudio não funciona no macOS nem no Linux;
+(b) não toca mais de 3 áudios ao mesmo tempo no Hackintosh (7 layers vocais = silêncio total).
+
+## Diagnóstico do playback (corrigido 2x pelos dados)
+
+- F9 do Ricardo nos 7 layers: "LOST 0/456 blocks | avg 17.45 ms | worst 28.95 ms |
+  over budget 456". LOST 0 descarta a teoria do mutex (Engine::mutex) — o render
+  é lento em CPU, não bloqueado por lock.
+- Buffer 2048 NÃO resolveu: custo é por amostra (~34 µs/amostra vs 22.7 µs de
+  tempo real @44.1k). Aumentar o buffer aumenta o trabalho na mesma proporção.
+- Plugins por faixa vocal (7/faixa x 7 faixas = 49 instâncias): autotune nativo,
+  noise gate nativo, compressor nativo, AU filter, AU graphic EQ, AU multiband
+  compressor, AU peak limiter. Bypass nos plugins subiu o teto de 3 para 4+ layers.
+- Benchmark (Engine::render, bloco 512 @44.1k, CPU EPYC, -O3) — ver
+  ~/workspace/daw/bench_render_r11.cpp (cópia em ~/workspace/daw/):
+  - 7 faixas secas: 0.27 ms -> 0.04 ms (o motor seco é barato; o custo é FX/plugin)
+  - 7 faixas EQ+Comp+Reverb: 0.78 ms -> 0.46 ms
+  - 7 faixas + AshTune cada: 3.18 ms -> 2.87 ms
+  - 7 faixas 10 inserts cada: 4.48 ms -> 3.45 ms
+  - Ou seja: no CPU do Ricardo (~4x mais lento que este VM), o AshTune sozinho
+    (~1.4 ms/faixa) + os 4 AUs/faixa explicam os ~17.45 ms. Não há um único
+    culpado no motor; é a soma de 49 instâncias pesadas num CPU lento.
+- Bypass VERIFICADO: chain() em Engine.hpp pula o processamento inteiro quando
+  f.bypass (nativo e externo); o menu de insert (id 101) alterna f.bypass em
+  qualquer insert, inclusive AU. Bypass pula de verdade, não só silencia.
+
+## Mudanças (playback)
+
+1. Engine.hpp — effect() por amostra virou effectBlock() por bloco:
+   constantes (db/pow/exp dos parâmetros) calculadas 1x por bloco em vez de
+   por amostra; a matemática por amostra é idêntica. effect() por amostra
+   virou wrapper (count=1) p/ o teste fx_individual. chain() chama effectBlock.
+   db() agora usa exp(d*ln(10)/20) em vez de pow(10,d/20) — igual a ~1e-15,
+   ~5x mais rápido (db() era chamado por amostra).
+2. AshTune45.hpp — desliga o AA filter do SoundTouch (SETTING_USE_AA_FILTER,0):
+   o FIR anti-alias do rate-transposer é pulado; p/ correção de poucos semitons
+   o aliasing é desprezível. Medido: ~10% mais rápido no config com AshTune.
+   QuickSeek NÃO foi ligado: ele muda os pontos de emenda do WSOLA e a latência
+   real deixa de bater com a medida no warm-up — o teste native_tune45_latency
+   quebra em 22050/44100 (erro 1.41, desalinhamento total). Medido e revertido.
+   Também: o coeficiente do mix dry/wet (exp por amostra) foi içado p/ prepare().
+3. Efeito medido (benchmark, mesmo hardware): 7 faixas EQ+Comp+Reverb 0.78->0.46 ms;
+   com AshTune 3.18->2.87 ms; 10 inserts 4.48->3.45 ms. Picos de saída idênticos
+   antes/depois (efeito preservado). NÃO basta sozinho p/ os 17.45 ms do Ricardo:
+   o grosso é AshTune + AUs + CPU lento. Mitigação p/ ele: bypass/congelar
+   plugins, ou bounce das vocais. O fix definitivo continua sendo a integração
+   lock-free do RealtimeEngine (fora do escopo).
+
+## Drag-and-drop
+
+- Handlers no app estão corretos na inspeção: Studio é FileDragAndDropTarget,
+  isInterestedInFileDrag aceita wav/aiff/flac/mp3/ogg/m4a/wma, filesDropped
+  importa p/ a timeline; MidiWorkspace (modo Rack) intercepta drops sobre a
+  área do rack e carrega no canal (não na timeline) — comportamento por desenho.
+- TESTE EMPÍRICO (Linux, Xvfb, build 0.3.23 c/ gancho temporário
+  ASH45_TEST_DROP, REMOVIDO antes de empacotar): drop fabricado via
+  peer->handleDragMove/Drop IMPORTA o arquivo — "isInterested=YES,
+  handleDragMove=true, handleDragDrop=true, clipsAfterDrop=1" — tanto com o
+  arranjo aberto (showMidi=0) quanto com o rack aberto (showMidi=1). A cadeia
+  do app (peer -> filesDropped -> decodeAudio -> finishImport) FUNCIONA.
+- Janela X11 corretamente configurada p/ Xdnd (xprop: XdndAware=ARC,
+  XdndTypeList inclui text/uri-list). Ou seja: o app aceita drops no nível
+  do SO no Linux.
+- Simulação de drop Xdnd REAL (programa-fonte em Python/Xlib, /tmp/xdnd_drop.py)
+  NÃO obteve resposta XdndStatus do app — INCONCLUSIVO: pode ser limitação
+  da simulação (protocolo Xdnd via python-xlib é delicado), não prova bug no
+  app, já que o JUCE Xdnd é bem testado e a janela está configurada.
+- CONCLUSÃO HONESTA: não foi encontrado bug no código do app que impeça o
+  drop; a cadeia interna foi provada funcionando. O problema que o Ricardo
+  vê (arrastar do Finder/gerenciador de arquivos não importa) NÃO foi
+  reproduzido aqui e pode ser específico do SO/gerenciador de arquivos.
+  Ele precisa testar o arrastar real no Hackintosh com este build 0.3.23 e
+  dizer o que acontece (o arquivo aparece na timeline? alguma mensagem?).
+  Nenhuma mudança no código de drag-and-drop foi feita — não havia o que
+  corrigir no app sem evidência de bug.
+- O gancho de teste (runDropTest/dropTestStep + ASH45_TEST_DROP) foi REMOVIDO
+  do Main.cpp antes de empacotar (restaurado do backup *.r11.orig + bump).
+
+## Verificação
+
+- Core tests: 37/37 PASSAM (fresh build -DASH_CORE_ONLY=ON, ~/workspace/daw/
+  build-core13, ctest 15.7s). Inclui native_tune45_latency (quebrou com
+  QuickSeek, passa com só NOAA) e native_fx_individual (effectBlock wrapper).
+- Main.cpp 0.3.23: compila OK no build Linux (target ASH45, exit 0) e no
+  osxcross (abaixo). O g++ -fsyntax-only direto falha por config do JUCE
+  (precisa do AppConfig gerado pelo CMake); o build via CMake é a verificação.
+- .app macOS via osxcross: BUILD OK. Verificado: Mach-O 64-bit x86_64;
+  LC_VERSION_MIN_MACOSX 10.13, sdk 11.3; bundle id com.ashstudio45.ash45;
+  versão 0.3.23; AudioUnit.framework linkado; strings "AU Instruments" e
+  "AU Effects (" presentes; 50 símbolos AudioUnitPluginFormat; 14 MB.
+  (Rebuild precisou das env vars OSXCROSS_* — o toolchain lê
+  OSXCROSS_C_COMPILER/CXX do ambiente; documentado nas notas do ROUND9.)
+- Benchmark: ver ~/workspace/daw/bench_render_r11.cpp.
+- Limites honestos: nenhum áudio/GUI executado aqui; o Ricardo testa no
+  Hackintosh. O drag-and-drop real (Finder) NÃO foi reproduzido aqui.
+
+## Arquivos
+
+- Backups: *.r11.orig (Engine.hpp, AshTune45.hpp, Main.cpp).
+- Versão: 0.3.22 -> 0.3.23 (CMakeLists.txt + Main.cpp).

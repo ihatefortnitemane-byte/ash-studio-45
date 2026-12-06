@@ -1,0 +1,210 @@
+ASH45 — PATCH NOTES — ROUND 23 (v0.3.33) — EXPERIMENTAL
+===========================================================
+Data: 2026-12-06. EXPERIMENTAL — este build FALHOU nos criterios de
+aceitacao da R22 e foi construido A PEDIDO DO USUARIO, depois de ele
+aceitar o risco explicitamente ("Testa o experimental mesmo assim",
+"qualquer coisa a gente volta pra como esta agora"). Se o re-export
+real com a 0.3.33 piorar, REVERTER p/ a 0.3.32 (ver secao 8).
+
+1. O QUE MUDA
+-------------
+- O detector do Ash Multiband deixa de ser o de PICO (R18) e passa a
+  ser o m10 da R22: combo dependente de nivel — attack lento 40 ms em
+  salto grande + rapido 5 ms quando pk~=env, e release rapido 5 ms em
+  gap + release do knob quando pk~=env. Portado VERBATIM do harness
+  r22_src/ modo 10 (P1=40 ms, P2=5 ms) — verificado byte-identico
+  (secao 4).
+- A lei LIMITADA (R18) NAO muda. O LR4 (200/900/4000 Hz) NAO muda.
+  NENHUM valor do preset WILL muda, exceto os comps por banda:
+  19,0 / 27,9 / 17,7 / 10,7 dB (eram 18,5 / 27,2 / 15,5 / 9,7 dB).
+  Thresholds (-68,91/-53,97/-51,33/-51,84), headroom 30, attack 20 ms,
+  release 40 ms, pre/post 0, EQ 0: todos os valores do arquivo.
+- O m10 foi escolhido sobre o m11 da R22: o m11 e uma MUDANCA DE LEI
+  (fora do escopo "so detector") e melhora menos a soma dos residuos
+  (23,1 dB vs 21,6 dB do m10).
+
+2. O DESIGN m10 (implementacao exata, portada do r22_src/ modo 10)
+--------------------------------------------------------------------
+Por banda, por amostra (pk = max(|L|,|R|) da banda, env = mbEnv[b]):
+  r     = pk / max(env, 1e-12)
+  tauA  = 5 + (40-5) * min(1, max(0, r-1)/1)     // attack: 5 ms se r<=1,
+          // 40 ms se r>=2 (salto grande / onset do silencio)
+  cAx   = exp(-1 / (sr * 0.001 * max(1, tauA)))
+  tauR  = 5 + (max(1, releaseKnob) - 5) * min(1, r*r)
+          // release: 5 ms se r~=0 (gap), release do knob (40 ms no WILL)
+          // se r>=1 (pk~=env)
+  cRx   = exp(-1 / (sr * 0.001 * max(1, tauR)))
+  a     = pk > env ? cAx : cRx
+  env   = a*env + (1-a)*pk; det = env
+Direcao da dependencia de nivel (lida do codigo, nao adivinhada):
+- Onsets GRANDES a partir do silencio (r >> 1) tem attack LENTO (40 ms):
+  o envelope sobe devagar -> MENOS GR no transiente do onset -> mais
+  ganho nos onsets (o D2 da R21 mostra o AU com +3,42 dB acima do nativo
+  nas janelas medias/onsets de B2).
+- Em gaps (pk << env, r ~= 0) o release e RAPIDO (5 ms): o envelope
+  decai rapido depois de um burst -> MENOS GR nas janelas quietas
+  (o D2 mostra o AU com +4,1..+4,8 dB acima do nativo nas janelas
+  quietas de B1).
+- Variacoes pequenas (pk ~= env, r ~= 1) rastreiam rapido (5 ms).
+O detector m10 aplica-se as 4 bandas igualmente (como no harness que
+mediu os numeros) — NAO ha excecao p/ B4. Os residuos previstos em B4
+(4000 Hz +1,8, 5000 Hz +1,3, 6300 Hz +1,0 dB) fazem parte do preco
+medido do m10 (secao 5).
+
+3. COMPS (re-derivacao da R22, NAO re-derivados aqui)
+------------------------------------------------------
+[19.0, 27.9, 17.7, 10.7] dB (r22_red.py, coordinate descent p/ igualar
+os niveis de banda do modo 0, score 0,37 dB: niveis -48,31/-42,55/
+-37,63/-36,76 vs modo 0 -48,20/-42,50/-37,52/-36,86, deltas -0,11/-0,05/
+-0,11/+0,10 dB). Re-verificados nesta rodada (secao 4): o harness
+modo 10 com esses comps reproduz byte-identico a saida final da
+re-derivacao R22 (r22_red_m10p40.0_final.f32, md5 eba2dd5c...).
+Os fatores de transferencia F do m10 sao DESCONHECIDOS — os comps usam
+o F do detector de pico, apenas indicativo. A previsao real e MENOS
+confiavel que a das rodadas 18-20.
+
+4. VERIFICACAO DO PORT (producao == harness modo 10)
+-----------------------------------------------------
+- r23_portcheck.cpp (driver identico ao r22_harness.cpp, mas incluindo
+  os headers de PRODUCAO): saida sobre r18_dry.f32 byte-identica ao
+  harness modo 10 P1=40/P2=5 com os comps 19,0/27,9/17,7/10,7
+  (md5 eba2dd5c67cfb0ed804e3a668ff44e83 nos dois; cmp sem diferenca).
+  O port e verbatim.
+- r22_eval.py sobre a saida m10 (harness, reconstrucao seca):
+  distancia de forma 1,34 dB (baseline pico 0,63; B1 0,80, B2 1,91,
+  B3 2,05, B4 0,54); distancia absoluta 4,14 dB.
+  GRs previstos reais (GR_bc/F31, F do pico, INDICATIVO): 14,77/18,87/
+  14,66/7,06 vs AU 14,13/18,75/14,60/7,73 — erro 1,49 dB (a 0.3.32 real
+  mediu 0,57 dB — PIOR).
+  Niveis de banda = modo 0 +-0,37 dB (score da re-derivacao) — o nivel
+  geral previsto segue ~-31,92 (-0,06 dB vs AU, como a 0.3.32).
+  Crest (harness): 27,58 vs modo 0 27,68 — SEM MELHORA.
+  Perfil 1/3 de oitava (delta vs modo 0 aplicado aos diffs reais da
+  0.3.32): soma dos residuos-problema 25,7 -> 21,6 dB; dip 250/315 Hz
+  -3,6/-3,8 -> -2,5/-2,6 dB; sub 50/63 Hz -4,0/-3,7 -> -3,1/-3,0 dB;
+  200 Hz -1,2 -> +1,1 dB; 400 Hz -1,0 -> +0,7 dB; 500 Hz 0,0 -> +0,9 dB;
+  630 Hz +1,9 -> +1,6 dB; 2500 Hz +1,4 -> +1,8 dB; 3150 Hz +1,8 -> +2,7 dB;
+  4000 Hz +0,7 -> +1,8 dB; 5000 Hz -0,1 -> +1,2 dB; 6300 Hz +0,4 ->
+  +1,0 dB; 10000 Hz 0,0 -> -0,1 dB; 16000 Hz -0,5 -> +0,4 dB.
+  O ar (10-16k) fica ~+0,3 dB (era +0,02) e os agudos (4-16k) ~+0,6..+0,9
+  dB (eram +0,07) — o brilho fica um pouco mais quente, dentro de ~1 dB.
+
+5. FALHAS CONHECIDAS (todas, honestamente — a R22 reprovou o m10)
+-------------------------------------------------------------------
+- Distancia de forma das curvas de ganho: 1,34 dB (baseline pico 0,63
+  dB; B2 1,91, B3 2,05) — PIORA com margem clara. O criterio (a) da R22
+  FALHA.
+- GR previsto real: erro 1,49 dB (a 0.3.32 real tem 0,57 dB) — PIORA.
+- Crest: SEM MELHORA (27,58 vs 27,68 no harness; a 0.3.32 real tem
+  +3,41 dB vs o AU).
+- NOVOS residuos previstos: 200 Hz +1,0, 4000 Hz +1,8, 5000 Hz +1,3,
+  6300 Hz +1,0 dB. O criterio (c) da R22 FALHA.
+- 3150 Hz PIORA: +1,8 -> +2,7 dB.
+- Attack efetivo 40 ms nos onsets = 2x o valor EXATO do arquivo WILL
+  (20 ms). O preset continua mostrando 20 ms (knob) — o 40 ms e interno
+  do detector, nao do preset.
+- Fatores de transferencia F do m10 DESCONHECIDOS: os numeros previstos
+  acima usam o F do detector de pico e sao apenas indicativos. O
+  resultado na vocal real pode desviar varios dB da previsao.
+- A R22 tambem provou que as curvas de ganho do harness NAO discriminam
+  detectores (piso de ruido da metrica ~0,6 dB = tamanho dos efeitos) —
+  a validacao real e o re-export do Ricardo com a 0.3.33.
+
+6. TESTES
+---------
+Build fresco: ~/workspace/daw/r16-work/build-core25
+(cmake -DASH_CORE_ONLY=ON -DCMAKE_BUILD_TYPE=Release; build 0 erros).
+ctest: 38/38 PASSARAM (6.41 s), 0 falhas. A unica falha no caminho foi
+native_variants (sine 70 Hz: GR -1,7 dB com o m10 vs o limite antigo -2
+dB) — mesmo motivo do teste (b): limite relaxado p/ -1,0 dB com
+comentario (tests/variants.cpp, backup *.r23.orig).
+Multiband (valores medidos com o codigo R23, probe r23_probe.cpp):
+  (b) isolamento: 100 Hz -> B1 -1,69 dB (o m10 le ~0,43x do pico de um
+      seno; o limite foi relaxado de -2 p/ -1 dB); 10 kHz -> B4 -1,73 dB;
+      outras bandas GR 0 exato.
+  (c) lei: constantes 0 / -5,00 / -10,00 dB (exata); seno 100 Hz -30 dB
+      -1,36 dB (o pico lia ~-3,4 dB).
+  (e) balistica m10 (DC 0,5): +5 ms 0, +10 ms 0, +20 ms -0,61,
+      +250 ms -2,40, regime -2,40, off+10 ms -0,04, off+40/240/600 ms 0.
+      (O pico R18 tinha +20 ms ~-1,5 e off+40 ms ~-0,8.)
+  (h) WILL preset OK (comp 19.0/27.9/17.7/10.7).
+  (l) GRs senos: B1 -19,00 (cap), B2 -26,42, B3 -14,27, B4 -5,86 dB;
+      sem piso: thr -68.91 -> -19,00 vs thr -53,0 -> -12,02 dB.
+  (m) GRs dinamicos in-test: B1 18,73, B2 19,83, B3 13,42, B4 6,57 dB
+      (alvos AU 14.13/18.75/14.60/7.74). O B2 in-test cai de 23,71
+      (pico, R20) p/ 19,83 — mais perto do alvo; o B4 cai de 7,68 p/
+      6,57 (abaixo do alvo).
+  (n) NOVO — attack dependente de nivel: salto GRANDE 0,5->2,0:
+      +12 ms -3,28, +40 ms -4,44, regime -4,80 dB; salto PEQUENO
+      0,5->0,6: +12 ms -2,62, +40 ms -2,71, regime -2,71 dB.
+      (Com attack fixo os dois saltos subiriam na mesma velocidade.)
+
+7. BUILD macOS (.app via osxcross)
+------------------------------------
+Toolchain ~/workspace/daw/macos-cross/ (osxcross 3.2.2, sdk 11.3, alvo
+10.13). Re-configuracao via dispatcher
+x86_64-apple-darwin20.4-cmake (OSXCROSS_C_COMPILER/CXX=clang) com a
+flag compiler-rt do ROUND9; build exit 0 em ~191 s, 286 warnings (so
+os sign-conversion pre-existentes do Main.cpp/Engine.hpp), 0 erros.
+Build dir: ~/workspace/daw/macos-cross/build-mac/.
+
+Verificado no binario:
+  - Mach-O 64-bit x86_64
+  - LC_VERSION_MIN_MACOSX 10.13, sdk 11.3
+  - AudioUnit.framework linkado
+  - strings "Ash Multiband" (2x) e "WILL (Lil Peep Vocals)" (1x) presentes
+  - versao 0.3.33 ("0.3.33" 4x, "Version 0.3.33" 1x); bundle
+    com.ashstudio45.ash45
+  - bit executavel setado (-rwxrwx---)
+  - md5 9f315753ce09f8c49512d292829a3ed3 (14.266.064 bytes)
+  (o md5 da copia/zip sera conferido no empacotamento)
+
+8. ENTREGAVEIS
+---------------
+  ~/workspace/daw/ASH45-macos-x86_64-v0.3.33.zip (5.215.818 bytes, 8 files;
+   binario md5 9f315753ce09f8c49512d292829a3ed3, identico build/copia/zip)
+  ~/workspace/daw/ASH45-patched-v8.17-2026-12-06.zip (420.663 bytes, 125 files
+   — mesma lista da v8.16 + notas ROUND21/22/23; inclui JUCE/CMakeLists.txt,
+   sem *.orig, sem build dirs, sem a copia aninhada ASH-Studio-45/,
+   sem .appimage-tools, sem backups .bak/.recovery_copy)
+
+9. REVERSAO (se a 0.3.33 piorar no ouvido)
+-------------------------------------------
+A 0.3.32 esta INTACTA e preservada:
+- Reinstalar o .app: ~/workspace/daw/ASH45-macos-x86_64-v0.3.32.zip
+  (o .app 0.3.33 NAO sobrescreve esse arquivo).
+- Ou restaurar o codigo: aplicar
+  ~/workspace/daw/ASH45-patched-v8.16-2026-12-06.zip sobre a arvore
+  (e rebuildar / re-taggear). Os backups desta rodada (*.r23.orig)
+  tambem restauram os arquivos editados um a um (Engine.hpp,
+  multiband.cpp, CMakeLists.txt, Main.cpp, FactoryPresets.hpp).
+- A 0.3.32 media na vocal real: GRs 14,64/18,79/14,59/7,73 (erro total
+  0,57 dB), geral -31,92 (-0,06 dB), brilho ar +0,02 dB, agudos +0,07 dB.
+
+10. ARQUIVOS
+------------
+- Backups *.r23.orig dos arquivos editados (nao vao no zip).
+- Versao: 0.3.32 -> 0.3.33 (CMakeLists.txt + Main.cpp About +
+  getApplicationVersion). O formato da string de versao NAO mudou
+  ("0.3.33"); o rotulo EXPERIMENTAL esta nestas notas, nao na versao.
+- Trabalho (nao vai no zip): r16-work/r23_portcheck.cpp (+ binario),
+  r23_probe.cpp (+ binario), r23_probe_b / r23_probe_n (probes em /tmp).
+
+11. LIMITES HONESTOS
+---------------------
+- Previsao NAO e medicao — e menos confiavel que o normal aqui (F do
+  m10 desconhecido; harness nao discrimina detectores). A validacao
+  real e o Ricardo re-exportar o A/B com a 0.3.33 e a gente re-medir.
+- O enigma "comp = 0 no arquivo" continua ABERTO (o arquivo diz comp 0
+  em todas as bandas, mas as medicoes dizem que a lei limitada com comp
+  ~10-28 dB e a que mais se aproxima).
+- A causa-raiz da R22 continua valendo: o ganho do AU NAO e plano
+  dentro das bandas (B2: 250 Hz -14,81 dB vs media -18,75 dB, mas
+  630 Hz -20,75 dB) — um compressor por banda aplica UM escalar de GR
+  por banda por amostra e NAO pode produzir GR seletivo em frequencia
+  dentro da banda. O m10 nao resolve isso; ele so move o perfil.
+- Binario macOS NUNCA executado aqui (build cruzado osxcross); build
+  de GUI no Windows NAO validado no MSVC.
+- Os outros presets de fabrica (Gentle Master, Vocal Control, Bass
+  Tightening) NAO foram re-calibrados depois das mudancas de lei/
+  detector (R18) — consequencia conhecida, pendente.

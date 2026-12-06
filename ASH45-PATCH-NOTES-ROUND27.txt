@@ -1,0 +1,66 @@
+# ASH Studio 45 — Patch Notes Round 27 (v0.3.37)
+
+## O que mudou
+- **Rename do preset do Ash Multiband**: o preset de fábrica que se chamava
+  "WILL (Lil Peep Vocals)" agora se chama **"Heavy Compression"**.
+  Arquivo: `src/FactoryPresets.hpp` linha 5 (lista `F::Multiband`):
+  `{"WILL (Lil Peep Vocals)",ashMbWillValues()}` →
+  `{"Heavy Compression",ashMbWillValues()}`.
+- **Versão 0.3.36 → 0.3.37**: `CMakeLists.txt` (project VERSION) e
+  `src/Main.cpp` ×2 (About dialog + `getApplicationVersion()`).
+
+## O que NÃO mudou (nada de DSP)
+- Os VALORES do preset são idênticos: `ashMbWill` em `src/Engine.hpp`
+  continua `{20, 40, 0, 0, {200, 900, 4000}, {-68.91, -53.97, -51.33,
+  -51.84}, 30, {18.5, 27.2, 15.5, 9.7}, 0}` (attack 20 ms, release 40 ms,
+  pre/post 0, crossovers 200/900/4000 Hz, thresholds exatos do arquivo,
+  headroom 30, comps calibrados R20 18.5/27.2/15.5/9.7, EQ 0).
+- Post-EQ `ashMbPostEq[6]` (R25/R26) intacto; banco LR4, lei limitada,
+  detector de pico, crossovers — tudo intocado.
+- Identificador interno `ashMbWill` e os comentários do código foram
+  mantidos (não são visíveis ao usuário). Só a string de exibição mudou.
+
+## Por que projetos salvos não quebram
+- Projetos (`.ash45n` v17) e presets de track (`.ashpreset`) guardam o
+  `presetId` (int32) + TODOS os valores dos parâmetros
+  (`src/Project.hpp:71,73`) — nunca o nome do preset.
+- A UI aplica presets por id (`factoryInsert(type, id)`,
+  `src/Main.cpp:185,779,1176`): o nome só aparece na lista.
+- O preset renomeado continua sendo o id 5 (índice 3 da lista Multiband:
+  Gentle Master=2, Vocal Control=3, Bass Tightening=4, Heavy Compression=5).
+  Projetos antigos abrem com os mesmos valores e mostram o nome novo.
+
+## Verificação
+- Testes: 38/38 em build novo `r16-work/build-core29` (ctest 20.30 s).
+  `tests/multiband.cpp` não afirma o nome do preset (só valores via
+  `factoryInsert` id 5) — nenhuma expectativa numérica foi alterada.
+- Identidade do DSP: o driver de produção (`r25_prodcheck.cpp`, headers de
+  produção) rodado sobre `r18_dry.f32` gera saída BIT-IDÊNTICA à do build
+  0.3.36 (md5 `48ff2f7e794195617e8cd1a89bd44b99` nos dois; `cmp` limpo). A
+  renomeação muda só um literal de string; o áudio é o mesmo.
+- macOS .app (osxcross, build reaproveitado em `macos-cross/build-mac` —
+  re-configure no local com juceaide de host já pronto; o build-mac da
+  árvore tinha sido apagado): Mach-O 64-bit x86_64, min 10.13, sdk 11.3,
+  AudioUnit.framework linkado (56 símbolos AudioUnitPluginFormat),
+  strings "Ash Multiband" 2× e "Heavy Compression" 1× presentes,
+  NENHUMA string "Lil Peep" no binário, Info.plist 0.3.37, bit
+  executável, binário md5 `7922f598b85171a7354d5f2353aa569c` idêntico
+  build/cópia/zip (14.274.312 bytes). Zip .app md5
+  `c01b324df767741b74f0b798ac630d70` (5.219.019 bytes).
+- Linux AppImage: `./build.sh` (exit 0, só warnings pré-existentes de
+  sign-conversion no Main.cpp) + `tools/make-appimage.sh` →
+  `ASH45-linux-x86_64-0.3.37.AppImage` (5.941.752 bytes, ELF x86-64).
+  Testado sob Xvfb: janela "A$H Studio 45 Native" abriu em 1380×780 e
+  o processo ficou vivo 40+ s; log só com avisos de JACK ausente
+  (esperado na VM). Sem ferramenta de screenshot na VM, o tema Neon em
+  si não foi inspecionado visualmente — só abertura/janela/processo.
+- Zips 0.3.36 intactos (md5s conferidos com `r16-work/r26_md5_before.txt`:
+  app `6d256108cf12ce74bcc91c67793d5637`, fonte
+  `cd56913ed5815c8231b2561cfd2bc0d9`).
+
+## Limites honestos
+- Binário macOS nunca executado aqui (verificação estrutural apenas).
+- Build GUI Windows nunca validado no MSVC.
+- AppImage Linux verificado só sob Xvfb aqui, não no CachyOS do Ricardo.
+
+Backups: `*.r27.orig` (FactoryPresets.hpp, CMakeLists.txt, Main.cpp).

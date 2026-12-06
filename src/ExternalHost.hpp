@@ -12,7 +12,7 @@ inline std::vector<PluginDescription> instrumentCatalogue(){
  if(xml) for(auto* x=xml->getFirstChildElement();x;x=x->getNextElement()){
   PluginDescription d;
   if(!d.loadFromXml(*x)||!d.isInstrument) continue;
-  if(d.pluginFormatName!="VST3"&&d.pluginFormatName!="VST") continue;
+  if(!ash_scan::isHostedFormat(d.pluginFormatName)) continue;
   bool duplicate=false;
   for(const auto& a:out) if(a.pluginFormatName==d.pluginFormatName&&a.fileOrIdentifier==d.fileOrIdentifier&&a.name==d.name){duplicate=true;break;}
   if(!duplicate) out.push_back(std::move(d));
@@ -100,7 +100,7 @@ public:
  }
 };
 inline std::shared_ptr<InstrumentProcessor> createInstrument(AudioPluginFormatManager& manager,const PluginDescription& d,double rate,String& error){
- if(!d.isInstrument){error="Selected VST is not an instrument";return {};}
+ if(!d.isInstrument){error="Selected plugin is not an instrument";return {};}
  auto instance=manager.createPluginInstance(d,rate,ash::hostBlock,error);
  if(!instance)return {};
  if(instance->getTotalNumOutputChannels()<1){error="Instrument has no audio output";return {};}
@@ -127,7 +127,7 @@ inline std::vector<PluginDescription> catalogue(){
  auto xml=XmlDocument::parse(file);
  if(xml){for(auto* x=xml->getFirstChildElement();x;x=x->getNextElement()){
   PluginDescription d;if(!d.loadFromXml(*x)||d.isInstrument)continue;
-  if(d.pluginFormatName!="VST3"&&d.pluginFormatName!="VST")continue;
+  if(!ash_scan::isHostedFormat(d.pluginFormatName))continue;
   bool duplicate=false;for(auto& a:out)if(a.pluginFormatName==d.pluginFormatName&&a.fileOrIdentifier==d.fileOrIdentifier&&a.name==d.name){duplicate=true;break;}
   if(!duplicate)out.push_back(std::move(d));
  }}

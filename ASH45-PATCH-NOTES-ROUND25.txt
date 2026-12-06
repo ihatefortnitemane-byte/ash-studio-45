@@ -1,0 +1,157 @@
+ASH45 — PATCH NOTES — ROUND 25 (v0.3.35)
+===========================================
+Data: 2026-12-06. Base: 0.3.32 ESTAVEL (revertida dos backups *.r24b.orig —
+a 0.3.34 experimental NAO e base). Versao 0.3.32 -> 0.3.35. Source zip v8.19.
+
+O QUE MUDA (uma unica alteracao, cirurgica)
+--------------------------------------------
+Ash Multiband: + 5 biquads peaking (type 0, RBJ — mesma infra de
+coefficients()/filter() do codigo) aplicados a SAIDA SOMADA do multiband,
+DEPOIS da compressao por banda e ANTES do post-gain. E uma CORRECAO da
+resposta sistematica do nativo vs o AU (banco LR4 plano + detector de pico
+vs o filterbank/detector do AU), NAO um redesenho: banco LR4, lei limitada,
+detector de pico, comps WILL (18,5/27,2/15,5/9,7 dB) e todos os valores do
+arquivo WILL.aupreset estao INALTERADOS.
+
+  ashMbPostEq (Engine.hpp, antes de struct Insert; editavel so ali):
+    65 Hz   +4,90 dB  Q 2,5   sub profundo (50-100 Hz)
+    280 Hz  +4,10 dB  Q 1,5   dip 250-315 Hz
+    700 Hz  -2,30 dB  Q 1,5   bump 630/800 Hz
+    2800 Hz -1,60 dB  Q 1,5   medios-altos 2500-3150 Hz
+    1500 Hz +1,00 dB  Q 1,0   preenche 1000-2000 Hz (saia dos cortes)
+
+A correcao aplica-se a TODOS os presets do Multiband (e propriedade do DSP
+nativo, nao do WILL). Nao ha knob p/ ela (e fixa, como os crossovers do WILL).
+
+POR QUE ESTREITA (a licao do primeiro prototipo)
+-------------------------------------------------
+O primeiro prototipo usava boosts LARGOS (Q 0,8-1,0) e FALHOU: o desvio
+total 1/3-oitava caiu p/ 18,50 dB, mas o erro total de GR explodiu p/ 3,32 dB
+(B1 14,64 -> 12,16 dB) e criou novos residuos +1,78/+2,24/+1,62 dB em
+125/160/200 Hz e -1,41/-1,18/-1,33/-1,31 dB em 1000-2000 Hz. Causa: a
+potencia da vocal se concentra em 125-200 Hz (76,5% da potencia de B1) e
+1000-2000 Hz (65% de B3) — um boost largo levanta essas regioes junto e
+desloca o GR por banda. O sub (50-100 Hz) e o dip (250-315 Hz) detem so
+~1% de B1 e ~8,5% de B2, respectivamente: um boost ESTREITO ali corrige
+o residuo quase sem mover o total da banda (e, portanto, sem mover o GR).
+Por isso Q 2,5 no sub e Q 1,5 no dip/bump/medios-altos.
+
+MEDICAO — DIRETA NA VOCAL REAL (nao e predicao de harness)
+-----------------------------------------------------------
+A EQ e LINEAR, entao ela foi medida aplicando-a DIRETAMENTE a vocal real
+0.3.32 (ash32_real.wav) em Python (mesmos biquads RBJ do C++). Nao usa
+reconstrucao de vocal seca, nem fatores F, nem metodo delta — e uma medicao,
+nao uma predicao de harness. (A licao do R24B: predicoes de harness
+superestimam a melhora do dip e subestimam efeitos colaterais; aqui nao ha
+harness no caminho.) O porte C++ foi verificado BIT-IDENTICO ao Python
+(max|diff| 2,9e-08 = arredondamento float32; RMS -33,51491117 nos dois) —
+os numeros abaixo valem p/ o build de producao.
+
+  0.3.32 (real) -> 0.3.35 (medido) vs AU (alvo):
+  dip 250 Hz:   -3,65 -> +0,03 dB   (melhora 3,62 dB)
+  dip 315 Hz:   -3,83 -> -0,30 dB   (melhora 3,52 dB)
+  sub 50 Hz:    -4,00 -> -1,80 dB   (melhora 2,20 dB)
+  sub 63/80/100 Hz: -3,73/-3,27/-2,33 -> +0,73/-0,61/-1,23 dB
+  630 Hz:       +1,87 -> +0,53 dB
+  2500/3150 Hz: +1,39/+1,78 -> +0,39/+0,66 dB
+  presenca 2-5k: +0,88 -> +0,17 dB
+  air 10-16k:   -0,03 -> -0,06 dB   (brilho preservado)
+  highs 4-16k:  +0,03 -> -0,04 dB   (brilho preservado)
+  geral:        -31,92 -> -31,87 dBFS (AU -31,86; -0,01 dB)
+  crest:        26,14 -> 26,34 dB (AU 22,73; piora 0,20 dB, < 0,5)
+  GRs:          14,64/18,79/14,59/7,73 -> 13,53/18,75/14,74/7,78 dB
+                (AU 14,13/18,75/14,60/7,73)
+  erro total GR: 0,56 -> 0,80 dB (< 1,0 dB; B1 passa de +0,51 p/ -0,60 dB
+                porque o boost do sub levanta o total de B1 em +1,12 dB)
+  desvio total 1/3-oitava: 33,66 -> 11,07 dB
+  NOVOS residuos: NENHUM. Residuos conhecidos piorados: NENHUM.
+  Maiores residuos restantes: 50 Hz -1,80 dB, 100 Hz -1,23 dB, 160 Hz
+  +0,89 dB, 200 Hz +0,85 dB, 63 Hz +0,73 dB — todos dentro de ~1,8 dB.
+
+CRITERIOS DE ACEITE (R25) — TODOS ATENDIDOS
+---------------------------------------------
+(a) melhora do dip/sub >= 1 dB: dip +3,6/+3,5 dB, sub +2,2 dB. OK.
+(b) nenhum novo residuo 1/3-oitava > 1 dB; desvio total nao piora:
+    33,66 -> 11,07 dB; novos residuos: nenhum. OK.
+(c) erro total de GR < 1 dB (0,80); geral +-0,5 dB (-0,01); air/highs
+    +-0,5 dB (-0,06/-0,04); crest nao piora > 0,5 dB (+0,20). OK.
+(d) 38/38 testes de core passam (build-core27). OK (ver abaixo).
+
+CANDIDATO REJEITADO — LR6 (Candidate B)
+----------------------------------------
+Banco LR6 (2x Butterworth 3a ordem por borda) avaliado em Python sobre a
+vocal seca reconstruida (r18_dry.f32), com os comps 0.3.32. DOIS achados:
+(1) A primeira implementacao estava ERRADA: 2x Butterworth 3a ordem LP+HP
+soma ZERO no crossover (LP +90 deg, HP -90 deg) — o HP precisa ser INVERTIDO
+p/ o crossover somar plano (como o LR4). Sem a inversao, o resultado era
+catastrofico (desvio total 75,64 dB, -10,10 dB em 4000 Hz). A R24 testou o
+LR6 em Python e disse que "encaixa tao bem quanto o LR4" — a implementacao
+deles devia ter a inversao (ou nao media a vocal). (2) Com a inversao
+correta (flatness verificada: max|recon-in| = 0,0), o LR6 FALHA: o dip
+PIORA (250 Hz -3,65 -> -5,27 dB; 315 Hz -3,83 -> -5,16 dB), o erro total
+de GR vai p/ 1,00 dB (B2 19,38 vs AU 18,75 — o HP mais ingreme deixa mais
+energia 250-315 Hz entrar no detector de B2, que comprime mais), o crest
+piora +0,58 dB (acima do limite de +0,5) e o desvio total vai p/ 34,98 dB
+(pior que 33,66). O LR6 melhora o bump 630/800 Hz (+1,87/+1,21 ->
++0,34/+0,27 dB) e a presenca (+0,88 -> +0,38 dB), mas o dip — o alvo
+principal — piora. Recalibrar os comps nao salvaria o dip (e espectral,
+nao de nivel). LR6 REJEITADO; o banco continua LR4.
+
+ARQUIVOS ALTERADOS
+------------------
+- src/Engine.hpp: ashMbPostEq[5] (antes de struct Insert — makeInsert a
+  usa); Insert.mbPostEq[5] (Band); makeInsert(Multiband) inicializa
+  mbPostEq; resetFx() zera o estado de mbPostEq; effectBlock Multiband
+  calcula os coeficientes (type 0) e aplica os 5 biquads apos a soma das
+  bandas e antes do postG. Backups *.r25.orig.
+- tests/multiband.cpp: (a) unidade — agora espera a resposta do post-EQ
+  (helper postEqMag, mesma formula RBJ; o multiband NAO e mais plano com
+  comp=0). Medido no codigo R25: 50 Hz 1,2373; 200 Hz 1,2103; 500 Hz 0,9686;
+  1000 Hz 0,9166; 2000 Hz 0,9532; 3100 Hz 0,8580; 5000 Hz 0,9680; 8000 Hz
+  0,9931; 12000 Hz 0,9982 (desvio max. da resposta teorica 4,1% — a queda
+  inerente do LR4 perto dos crossovers). (d) reconstrucao — PASSA sem mudar
+  o check (ratio medido 0,9984, dentro dos 6%); so o comentario foi
+  atualizado. (m) GRs dinamicos — PASSAM sem mudar as faixas (medido R25:
+  B1 17,96 / B2 23,54 / B3 14,09 / B4 7,85 dB; B1 cai ~1,1 dB pelo boost do
+  sub); so o comentario foi atualizado. (b),(c),(c2),(e),(f),(g),(h),(i),
+  (j),(k),(l) INALTERADOS — usam mbGR (o post-EQ nao afeta o detector), DC
+  (peaking nao afeta DC), valores de preset, ou bypass.
+- tests/variants.cpp: reconstrucao de unidade — agora espera 0,9422 (a
+  resposta do post-EQ nas 2 frequencias do teste: L 912 Hz ganho 0,913, R
+  1544 Hz ganho 1,051). Medido 0,9070 (a diferenca e a queda do LR4 perto
+  do crossover 900 Hz); tolerancia 0,06 como antes. Backup *.r25.orig.
+- CMakeLists.txt + src/Main.cpp (About + getApplicationVersion): 0.3.35.
+- ASH45-PATCH-NOTES-ROUND25.txt (este arquivo).
+
+TESTES
+------
+38/38 passam em build-core27 (fresh, ctest). Valores medidos com o codigo
+R25 (post-EQ): (a) magnitude = resposta do post-EQ em cada frequencia;
+(d) reconstrucao (ratio medido); (m) GRs dinamicos B1/B2/B3/B4 (medidos).
+
+VERIFICACAO DO BUILD macOS (osxcross)
+--------------------------------------
+.app Mach-O 64-bit x86_64, min 10.13, sdk 11.3, AudioUnit.framework linkado,
+strings "Ash Multiband" e "WILL (Lil Peep Vocals)", Info.plist 0.3.35,
+exec bit, md5 identico em build/copia/zip. Zips 0.3.32 intactos (revert).
+
+LIMITES HONESTOS
+----------------
+- O binario macOS nunca foi EXECUTADO aqui (Linux nao roda Mach-O); a
+  verificacao e estrutural + testes de core. A validacao real e o Ricardo
+  re-exportar a vocal com 0.3.35 e ouvir.
+- Os numeros da vocal sao MEDIDOS (EQ aplicado a ash32_real.wav), nao
+  preditos — mas a EQ foi calibrada NESTA vocal. Como os comps, ela corrige
+  uma diferenca SISTEMATICA (filterbank/detector do AU, medido nos sinais
+  de teste), entao deve generalizar p/ outras vocais de mesmo carater; uma
+  vocal muito diferente (ex.: muito mais grave) pode precisar de ajuste.
+- O crest (+3,61 dB vs AU) e o residuo 50 Hz (-1,80 dB) NAO foram resolvidos:
+  o crest e estrutural (R21/R22: o ganho do AU nao e plano dentro da banda)
+  e o sub nao pode ser elevado mais sem estourar o GR de B1. Um aumento do
+  comp de B1 (+0,9 dB) restauraria o GR de B1 p/ ~14,1 dB, ao custo de
+  devolver o sub p/ ~-2,4 dB — troca possivel numa proxima rodada, se o
+  ouvido do Ricardo preferir.
+- O enigma "comp = 0 no arquivo WILL.aupreset" continua aberto (os comps
+  sao de calibracao, nao do arquivo). O post-EQ nao o resolve.
+- Build GUI Windows (MSVC) NAO validado. A 0.3.33 experimental (m10) e a
+  0.3.34 experimental (banco escalonado) continuam nao instaladas.

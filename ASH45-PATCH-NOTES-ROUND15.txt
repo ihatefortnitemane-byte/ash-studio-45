@@ -1,0 +1,164 @@
+ASH Studio 45 — Notas do Patch — ROUND 15 (v0.3.27)
+=========================================================
+Data: 2026-12-05. Versao: 0.3.26 -> 0.3.27.
+Foco: afinar o "Ash Multiband" nativo para chegar mais perto do
+AUMultibandCompressor da Apple (preset WILL), a partir da medicao A/B
+que o Ricardo mandou (mesma vocal, AU vs nativo).
+
+1) MEDICAO A/B (baseline, reproduzida aqui — ver secao 4)
+---------------------------------------------------------
+Arquivos: aumultibandcompressor.mp3 (AU) e
+ADC24C18-...-ash multibaand.mp3 (nativo), ambos 163,5 s, 44,1 kHz
+estereo 320 kbps. Mesma tomada confirmada (correlacao do envelope de
+loudness 0,987; correlacao da forma de onda alinhada 0,74; offset ~5,8 ms).
+Primeiros 20 s silenciosos nos dois arquivos.
+  Nivel geral: nativo RMS -28,19 dBFS vs AU -31,86 dBFS (nativo +3,67 dB
+    mais alto); pico -5,78 vs -9,14 dBFS.
+  Dinamica: crest factor quase identico (nativo 22,41 dB vs AU 22,73 dB)
+    — o CARATER da compressao ja estava perto.
+  Balanco tonal (shares por banda, crossovers 200/900/4000 Hz):
+    <200 Hz:     AU -10,22 vs nativo -11,77 (-1,55 dB)
+    200-900 Hz:  AU -5,94  vs nativo -2,87  (+3,07 dB)
+    900-4k Hz:   AU -3,68  vs nativo -4,75  (-1,07 dB)
+    >4k Hz:     AU -6,58  vs nativo -10,97 (-4,39 dB)
+  Centroide espectral: AU 2911 Hz vs nativo 1588 Hz (nativo mais escuro).
+  Conclusao do briefing: o nativo precisa de ~3,7 dB MAIS reducao de
+  ganho no geral, relativamente MENOS energia em 200-900 Hz,
+  relativamente MAIS energia acima de 4 kHz, crest inalterado.
+
+  ACHADO IMPORTANTE (esta round): o MP3 nativo foi exportado com a lei
+  LIMITADA da 0.3.24 (GR maxima = comp amount = 12 dB), NAO com a lei
+  ilimitada da 0.3.25. Prova: a banda 1 do MP3 nativo sai em -39,96 dBFS
+  (RMS, share de Welch); sob a lei ilimitada (teto de saida thr+head =
+  -68,91+30 = -38,91 dBFS) isso exigiria over ~827 dB — impossivel. Sob
+  a lei limitada e natural (entrada -27,96 dBFS, GR 12 dB). Ou seja: a
+  comparacao "nativo vs AU" do briefing mede a 0.3.24, nao a 0.3.25.
+  O gap da LEI ATUAL (0.3.25, ilimitada) para o AU e outro — ver secao 2.
+
+2) O QUE A LEI ATUAL (0.3.25) ERRA — E O QUE NAO ERRA
+------------------------------------------------------
+Invertendo a lei limitada a partir do MP3 nativo, a vocal seca inferida
+tem (RMS por banda): B1 -27,96 / B2 -19,06 / B3 -20,94 / B4 -30,71 dBFS.
+A reducao de ganho IMPLICITA do AU por banda e entao:
+  B1 14,12 dB | B2 18,74 dB | B3 14,60 dB | B4 7,73 dB.
+A lei ilimitada atual (GR = over^2/(over+head), head 30) preve, nesses
+overs: B1 23,63 / B2 18,77 / B3 15,29 / B4 8,73 dB.
+  -> B2, B3 e B4 batem a ~1 dB. B1 e sobre-comprimida em ~9,5 dB.
+Confirmado pelo harness com o codigo real (senos constantes nos niveis
+da vocal inferida; GR de regime): lei atual B1 22,21 / B2 17,08 /
+B3 14,08 / B4 8,50 dB vs AU 14,11 / 18,46 / 14,87 / 8,11 dB.
+  -> B1 +8,1 dB de GR a mais; B2 -1,4 dB; B3 -0,8 dB; B4 +0,4 dB.
+
+  Por que nenhuma lei GLOBAL resolve isso: o over da B1 (~41 dB, threshold
+  -68,91) e MAIOR que o da B2 (~35 dB), mas o AU comprime a B1 MENOS
+  (14,1 dB) que a B2 (18,5 dB). Qualquer lei monotona em over da
+  GR(B1) > GR(B2) — o contrario do medido. O problema e especifico da
+  banda 1: o threshold dela (-68,91 dB) e muito mais baixo que o das
+  outras (-51..-54 dB). Resolvendo a lei para o over efetivo do AU
+  (GR = over^2/(over+30)): B1 28,8 dB vs 42,5 dB medido; B2/B3/B4
+  diferem so 2,0-4,7 dB (ruido de estimativa + detector do AU ler um
+  pouco mais baixo). Ou seja: a B1 do AU se comporta como se o threshold
+  efetivo fosse ~-55 dB, nao -68,91 dB.
+
+3) A MUDANCA (Engine.hpp + Main.cpp — lei, NAO o preset)
+---------------------------------------------------------
+Piso de -55 dB no threshold EFETIVO da lei de ganho (novo helper
+ashMbEffThr() em Engine.hpp, junto ao ashMbWill):
+  over = max(0, nivel_dB - max(threshold, -55.0)).
+Os valores do preset WILL NAO MUDAM (B1 continua -68,91 dB no preset,
+no knob e no save/load — ver teste (h)/(k)); so a lei usa o piso.
+Efeito: so a banda 1 do WILL e afetada (threshold -68,91 < -55); B2/B3/B4
+(-53,97/-51,33/-51,84) estao acima do piso e nao mudam. Os presets de
+fabrica (thresholds -18..-40 dB) tambem nao sao afetados.
+A curva de transferencia do editor (Main.cpp, FXEditor) usa o mesmo piso
+(ash::ashMbEffThr), para o grafico mostrar a lei real do DSP.
+O piso e um modelo EMPIRICO ajustado a medicao A/B, nao uma afirmacao
+sobre o DSP fechado da Apple. As explicacoes mais provaveis sao o AU
+limitar thresholds muito baixos ao piso do knob, ou o detector da banda
+grave ler mais baixo. Se o re-teste do Ricardo mostrar a B1 agora alta
+demais (pouca compressao) ou ainda baixa, o piso e uma constante unica
+e facil de ajustar (-55 -> -58 aperta a B1, -55 -> -52 afrouxa).
+
+4) HARNESS — antes/depois (codigo real, WILL)
+----------------------------------------------
+Harness 2 (senos constantes 100/500/2000/6000 Hz, RMS -29,38/-20,44/
+-22,00/-29,97 dBFS = niveis da vocal seca inferida; media do mbGR no
+ultimo 1 s de 3 s; /tmp/r15_harness2.cpp):
+  GR de regime (dB):        B1      B2      B3      B4
+  0.3.26 (sem piso):     -22,21  -17,08  -14,08   -8,50
+  0.3.27 (piso -55):     -11,57  -17,08  -14,08   -8,50
+  AU (implicito, A/B):   -14,11  -18,46  -14,87   -8,11
+  Na vocal real o piso da ~14,0 dB na B1 (o seno le ~3,35 dB abaixo do
+  pico no envelope de attack 20 ms — achado da R12 — por isso o harness
+  de seno marca -11,57 e nao -14,0; a direcao e o tamanho estao certos).
+  B2/B3/B4 nao mudam (dentro de ~1,4 dB do AU nos dois casos).
+Harness 1 (sinal vocal-like, sintetico; /tmp/r15_harness.cpp, ganho 0):
+  saida RMS -34,19 -> -33,67 dBFS (+0,52 dB, menos compressao no geral);
+  GR medio B1 -7,03 -> -3,17 dB; B2/B3/B4 inalterados; crest
+  22,11 -> 21,74 dB (praticamente inalterado). Direcao correta.
+Efeito esperado no re-teste A/B: a B1 nativa sobe ~9 dB (menos
+compressao), o nivel geral sobe um pouco, e o balanco tonal se aproxima
+do AU (menos diferenca em 200-900 Hz e acima de 4 kHz); o crest nao muda.
+
+5) TESTES — 38/38 PASSAM
+-------------------------
+Build novo /tmp/ash45-core18, -DASH_CORE_ONLY=ON, Release, ctest 5,58 s,
+100% pass. Inclui o novo teste (l) do multiband:
+  (l) GR de regime no ponto de operacao da vocal: B1 -11,57 / B2 -17,08 /
+      B3 -14,08 / B4 -8,50 dB (ranges +-1,5 dB); e a equivalencia do piso:
+      thr -68,91 == thr -55,0 no mesmo sinal de 100 Hz (-11,5789 vs
+      -11,5789 dB — identico). Sem o piso, B1 daria -22,21 dB.
+Os testes antigos nao mudam: (c)/(c2) usam thr -40 (acima do piso);
+(b)/(e) usam o default thr -18; (h) confere os valores EXATOS do preset
+WILL (-68,91/-53,97/-51,33/-51,84 — inalterados); (k) automacao/projeto
+com thresholds profundos; (f) determinismo bit-identico.
+
+6) BUILD macOS (.app) — RECONSTRUIDO E VERIFICADO
+---------------------------------------------------
+Toolchain osxcross (~/workspace/daw/macos-cross/), build dir existente
+~/workspace/daw/macos-cross/build-mac/, Release. Re-configure via o
+dispatcher osxcross/target/bin/x86_64-apple-darwin20.4-cmake (que seta
+OSXCROSS_C_COMPILER=clang / OSXCROSS_CXX_COMPILER=clang++), com
+-DCMAKE_TOOLCHAIN_FILE=<macos-cross>/toolchain.cmake e o linker flag do
+compiler-rt (libclang_rt.builtins_x86_64_osx.a) — ver notas da R9/R14.
+Build OK (exit 0; 277 warnings pre-existentes de sign-conversion no
+Main.cpp, sem erros). Verificado:
+  - Mach-O 64-bit x86_64 executable, 14.266.072 bytes
+  - LC_VERSION_MIN_MACOSX 10.13, sdk 11.3
+  - AudioUnit.framework linkado (dylibs-used) + 50 simbolos
+    AudioUnitPluginFormat (llvm-objdump --syms)
+  - strings "Ash Multiband" (2x) e "WILL (Lil Peep Vocals)" (1x)
+  - Info.plist CFBundleShortVersionString 0.3.27
+  - bundle id com.ashstudio45.ash45
+  - bit executavel setado (-rwxrwx---)
+  - md5 do binario identico no build, na copia e no zip:
+    47a57b5d53a3c868400f9a7d5a9638b0
+  - zip: ~/workspace/daw/ASH45-macos-x86_64-v0.3.27.zip (5,2 MB)
+
+7) LIMITES HONESTOS
+-------------------
+- Sem a vocal seca, a afinacao foi guiada por sinais de teste + as
+  estatisticas de saida do AU; a validacao real e o Ricardo re-exportar
+  o A/B (mesma vocal, AU vs 0.3.27) e a gente re-medir. O piso de -55 dB
+  e empirico (ver secao 3).
+- O binario macOS nunca foi executado aqui (Linux VM) — verificacao
+  estrutural apenas. O Ricardo testa no Hackintosh.
+- Build GUI do Windows nao validado no MSVC.
+- A diferenca tonal residual (nativo mais escuro que o AU: centroide
+  1588 vs 2911 Hz no A/B da 0.3.24) vem em parte da propria lei e em
+  parte do crossover LR4 vs o do AU; esta round mexe so na lei. Se o
+  re-teste ainda mostrar o nativo escuro demais, o proximo passo e
+  investigar o crossover/detector, nao o preset.
+
+8) ARQUIVOS
+-----------
+- Backups: *.r15.orig (Engine.hpp, Main.cpp, tests/multiband.cpp,
+  CMakeLists.txt).
+- Versao: 0.3.26 -> 0.3.27 (CMakeLists.txt + Main.cpp About +
+  getApplicationVersion).
+- Harness: /tmp/r15_harness.cpp, /tmp/r15_harness2.cpp (nao entram no zip).
+- Zips (~/workspace/daw/):
+  ASH45-macos-x86_64-v0.3.27.zip (5,2 MB) — .app 0.3.27
+  ASH45-patched-v8.11-2026-12-05.zip (364 KB, 117 arquivos) — fonte
+  limpo: mesmos arquivos da v8.10 + ASH45-PATCH-NOTES-ROUND15.txt;
+  inclui JUCE/CMakeLists.txt; sem *.orig, sem build dirs.

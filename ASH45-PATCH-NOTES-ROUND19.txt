@@ -1,0 +1,166 @@
+ASH STUDIO 45 — NOTAS DA RODADA 19 (v0.3.31)
+===============================================
+Data: 2026-12-06. Uma rodada de recalibragem SÓ dos comps do Ash Multiband
+(preset WILL), a partir da âncora real 0.3.30. Lei limitada + detector de
+pico mantidos. Nenhum outro valor do WILL mudou.
+
+1. RE-MEDICAO (a âncora 0.3.30 confirmada)
+------------------------------------------
+Arquivo "resultado.mp3" (md5 4188267296db25e76231b1acef6ae0bb), mesma vocal,
+mesma musica 163,5 s, 44,1 kHz estéreo. Medição reproduzida do zero
+(r19_measure.py, carregamento por dtype: r16_au.wav é int16,
+ash30_real.wav é float32 — checar dtype ANTES de astype):
+
+  AU (alvo):        níveis B1 -42,09 / B2 -37,81 / B3 -35,54 / B4 -38,44 dBFS
+                    GRs    B1  14,13 / B2  18,75 / B3  14,60 / B4   7,73 dB
+                    geral -31,86 dB, crest 22,73 dB, centróide 2911 Hz
+  0.3.30 (nativo):  níveis B1 -37,38 / B2 -35,30 / B3 -34,71 / B4 -39,31 dBFS
+                    GRs    B1   9,42 / B2  16,24 / B3  13,77 / B4   8,60 dB
+                    geral -30,29 dB (+1,57), crest 24,42, centróide 1984 Hz
+                    erro total de GR: 8,92 dB — melhor versão até agora
+                    (0.3.24: 12,20; 0.3.27: 18,82; 0.3.28: 19,06; 0.3.29: 26,45)
+
+  Resíduo: B1 +4,70 dB alto demais (principalmente 125-160 Hz), B2 +2,50 dB,
+  B3 +0,84 dB, B4 -0,86 dB (GR 0,87 dB ALTO demais). Agudos ainda -2,4 dB
+  (o "brilho" chegou mais perto, mas não fechou). Crest +1,69 dB.
+
+2. POR QUE A PREVISÃO DO ROUND 18 ERROU
+----------------------------------------
+O R18 previu saídas B1 -42,02 / B2 -37,92 / B3 -35,57 / B4 -38,55
+(erro total 0,33 dB) com os comps 12,8/21,6/14,2/11,5 — mas a vocal real
+deu B1 -37,38 / B2 -35,30 / B3 -34,71 / B4 -39,31. A reconstrução da
+vocal seca (r18_dry.f32) superestima os GRs por um fator MEDIDO:
+
+  B1: 14,20 previsto / 9,42 medido = 1,51
+  B2: 18,60 previsto / 16,24 medido = 1,15
+  B3: 14,60 previsto / 13,77 medido = 1,06
+  B4:  7,80 previsto /  8,60 medido = 0,91
+
+A reconstrução é suave demais / pico demais nos lugares errados: ela é
+derivada do AU (que já comprime), então não reproduz a dinâmica da vocal
+seca real. Lição das rodadas 15-18, confirmada de novo: NENHUM sinal
+sintético transferiu (senos, sinais dinâmicos, pseudo-dry) — todos
+superestimaram os GRs em 3-11 dB. A calibragem desta rodada usa a âncora
+real 0.3.30 como referência, e a reconstrução SÓ com os fatores de
+transferência acima aplicados (GR da reconstrução / fator, por banda).
+
+3. NOVOS COMPS (WILL) — COMO FORAM DERIVADOS
+---------------------------------------------
+Ponto de partida, da âncora (GR ~ linear com comp na lei limitada):
+  comp_novo = comp_velho × (GR_alvo / GR_medido)
+  B1 12,8 × (14,13/9,42)  = 19,2
+  B2 21,6 × (18,75/16,24) = 24,9
+  B3 14,2 × (14,60/13,77) = 15,1
+  B4 11,5 × ( 7,73/8,60)  = 10,3
+  -> ponto de partida [19,2 / 24,9 / 15,1 / 10,3], erro total corrigido 1,55 dB.
+
+Refino por descida de coordenadas no harness (r19_opt.py), com os fatores
+de transferência aplicados. Convergência (1 passo, sem melhora no passo 2):
+  B1 19,2 -> 20,7 (erro 1,55 -> 0,69)
+  B2 24,9 -> 25,4 (erro 0,69 -> 0,45)
+  B4 10,3 -> 10,8 (erro 0,45 -> 0,33)
+  B3 ficou em 15,1 (sem melhora ao mexer)
+
+  COMPS FINAIS WILL: B1 20,7 / B2 25,4 / B3 15,1 / B4 10,8 dB
+
+  B2 = 25,4 dB passou do limite antigo de 25 dB (capado em 25,0 daria erro
+  total 0,52 dB, contra 0,33 dB com 25,4) — por isso o range foi estendido
+  para 0..30 dB (ver seção 5).
+
+4. PREVISÃO CORRIGIDA POR TRANSFERÊNCIA (0.3.31)
+------------------------------------------------
+Com os comps [20,7 / 25,4 / 15,1 / 10,8], GRs da reconstrução divididos
+pelos fatores 1,51 / 1,15 / 1,06 / 0,91:
+
+  níveis previstos: B1 -42,11 / B2 -37,73 / B3 -35,52 / B4 -38,65 dBFS
+  AU (alvo):        B1 -42,09 / B2 -37,81 / B3 -35,54 / B4 -38,44 dBFS
+  erros:            B1  0,02 / B2  0,08 / B3  0,02 / B4  0,21 dB
+  GRs previstos:    B1  14,15 / B2  18,67 / B3  14,58 / B4  7,94 dB
+  AU (alvo):        B1  14,13 / B2  18,75 / B3  14,60 / B4  7,73 dB
+  geral previsto:   -31,89 dB (AU -31,86; erro -0,03 dB)
+  ERRO TOTAL DE GR: 0,33 dB (era 8,92 dB na 0.3.30)
+
+  ISTO É PREVISÃO, NÃO MEDIÇÃO. A validação real é o Ricardo re-exportar
+  a mesma vocal com a 0.3.31 (nativo WILL, AU bypassado) e a gente medir
+  de novo. Se a previsão segurar, os GRs devem cair dentro de ~1,5 dB
+  dos alvos do AU em todas as bandas.
+
+5. MUDANÇAS DE CÓDIGO
+---------------------
+- src/Engine.hpp: comps do preset WILL 12,8/21,6/14,2/11,5 ->
+  20,7/25,4/15,1/10,8 (+ comentário de calibragem atualizado para R19).
+  NADA MAIS mudou no WILL: crossovers 200/900/4000 Hz, thresholds
+  -68,91/-53,97/-51,33/-51,84 dB, headroom 30 dB, attack 20 ms, release
+  40 ms, pre/post 0 dB, EQ 0 dB. Lei limitada + detector de pico mantidos.
+- src/Project.hpp: validação de carregamento mbComp 0..25 -> 0..30 dB
+  (um projeto salvo com B2=25,4 tem que abrir — mesma armadilha do R14).
+- src/Main.cpp: knob Comp Amount 0..25 -> 0..30 dB (linha ~182); About
+  "Version 0.3.31"; getApplicationVersion() "0.3.31".
+- CMakeLists.txt: VERSION 0.3.30 -> 0.3.31.
+- src/FactoryPresets.hpp: comentário do preset WILL atualizado.
+- tests/multiband.cpp: (h) comps WILL 20,7/25,4/15,1/10,8; (l) ranges
+  reescritos para os valores PREVISTOS da R19 — B1 capado -20,7
+  (-21,5..-19,5), B2 capado -25,4 (-26,0..-24,0), B3 ~-14,5
+  (-15,5..-13,0), B4 ~-7,5 (-9,0..-6,0), check sem piso (-68,91 vs -53,0
+  diferem > 2,0 dB); (m) ranges alargados e recentrados nos valores
+  medidos — B1 (19,5..22,5), B2 (21,0..24,0), B3 (12,5..15,5),
+  B4 (6,5..10,0). O sinal in-test é mais "pico" que a vocal real, então
+  os GRs de (m) saem maiores que os da vocal real em B1/B2 (no R18:
+  in-test 13,53/19,80 vs real 9,42/16,24) — (m) trava o comportamento
+  medido, não os alvos do AU.
+- Backups: *.r19.orig (6 arquivos).
+
+6. TESTES
+---------
+Build fresco ~/workspace/daw/r16-work/build-core23
+(cmake -DASH_CORE_ONLY=ON -DCMAKE_BUILD_TYPE=Release): build OK, exit 0.
+ctest: 38/38 PASSARAM (6,37 s).
+
+  (l) R19 lei limitada + sem piso: GRs B1 -20,7, B2 -25,4, B3 -14,4751,
+      B4 -7,48118 dB (dentro das faixas previstas); -68,91 vs -53,0:
+      -20,7 vs -16,0809 dB (sem piso, dif. 4,6 dB).
+  (m) sinal dinâmico: GRs B1 21,0026, B2 22,5465, B3 13,8482,
+      B4 8,29033 dB (dentro das faixas recentradas).
+  (h) WILL: thr -68,91/-53,97/-51,33/-51,84, xover 200/900/4000,
+      head 30, comp 20,7/25,4/15,1/10,8.
+
+7. BUILD macOS (.app via osxcross)
+-----------------------------------
+Toolchain ~/workspace/daw/macos-cross/ (osxcross 3.2.2, sdk 11.3, alvo
+10.13). Re-configuração via dispatcher
+x86_64-apple-darwin20.4-cmake (exporta OSXCROSS_C_COMPILER/CXX=clang);
+build exit 0 em ~207 s, 285 warnings (só os sign-conversion pré-existentes
+do Main.cpp). Build dir: ~/workspace/daw/macos-cross/build-mac/.
+
+Verificado no binário:
+  - Mach-O 64-bit x86_64
+  - LC_VERSION_MIN_MACOSX 10.13
+  - AudioUnit.framework linkado
+  - strings "Ash Multiband" (2x) e "WILL (Lil Peep Vocals)" (1x) presentes
+  - versão 0.3.31 ("0.3.31" e "Version 0.3.31")
+  - bit executável setado (-rwxrwx---)
+  - md5 idêntico build/cópia/zip: 54cfea1d84c0e125f406b63dcf932c55
+    (14.266.072 bytes)
+
+Entregáveis:
+  ~/workspace/daw/ASH45-macos-x86_64-v0.3.31.zip (5.216.368 bytes, 8 files)
+  ~/workspace/daw/ASH45-patched-v8.15-2026-12-06.zip (395.000 bytes, 121 files
+   — mesma lista da v8.14 + estas notas; inclui JUCE/CMakeLists.txt,
+   sem *.orig, sem build dirs, sem a cópia aninhada ASH-Studio-45/)
+
+8. LIMITES HONESTOS
+-------------------
+- Os novos comps são calibrados a partir de UMA âncora real (0.3.30) +
+  reconstrução corrigida por transferência. A validação real é o
+  re-export do Ricardo com a 0.3.31 e uma nova medição.
+- O resíduo de crest (+1,69 dB vs AU) NÃO é resolvido só com comp: o
+  crest previsto no harness é 26,82 dB (AU 22,73); na vocal real deve
+  ficar ~26 dB. A lei limitada com comps altos deixa transientes passar.
+- O gap de agudos (-2,4 dB, o "brilho") também não é resolvido só com
+  comp — é espectral, não de nível por banda.
+- O enigma "comp = 0 no arquivo" continua ABERTO: o WILL.aupreset diz
+  comp 0 em todas as bandas, mas as medidas dizem que a lei limitada
+  com comps ~11-25 dB é o que mais se aproxima. Não afirmamos ter
+  resolvido o que o DSP da Apple faz.
+- Binário macOS NUNCA executado aqui (verificação estrutural apenas).
+- Build GUI Windows NÃO validado no MSVC.

@@ -8,7 +8,7 @@ if(APPLE)
   set(CMAKE_OSX_DEPLOYMENT_TARGET "10.13" CACHE STRING "macOS minimo suportado (High Sierra)")
   set(CMAKE_OSX_ARCHITECTURES "x86_64;arm64" CACHE STRING "Arquiteturas do binario universal")
 endif()
-project(ASH45Native VERSION 0.3.20 LANGUAGES C CXX)
+project(ASH45Native VERSION 0.3.38 LANGUAGES C CXX)
 # Nao empacotar os arquivos de desenvolvimento do JUCE/SoundTouch: as regras
 # de install() deles nao tem COMPONENT, entao cairiam no componente
 # "Unspecified" — que o CPack SEMPRE instala (ele forca
@@ -129,7 +129,7 @@ endif()
 find_package(Threads REQUIRED)
 enable_testing()
 set(ASH45_TESTS core extended selection workflow bus_slots expanded presets variants
-    recording hosting instrument_integration pitch_artifacts insert_reorder realtime pianoview time_stretch midi fx_individual sampler_envelope transport_pause send_render realtime_queue cow_audio pitch_rates render_stats tune45_latency pdc project_format drum_rack export_midi rack_split piano_slide mp3_encode knob_arc live_lock_miss live_export_level export_deterministic)
+    recording hosting instrument_integration pitch_artifacts insert_reorder realtime pianoview time_stretch midi fx_individual sampler_envelope transport_pause send_render realtime_queue cow_audio pitch_rates render_stats tune45_latency pdc project_format drum_rack export_midi rack_split piano_slide mp3_encode knob_arc live_lock_miss live_export_level export_deterministic multiband)
 foreach(name IN LISTS ASH45_TESTS)
   add_executable(ash_${name}_test tests/${name}.cpp)
   target_include_directories(ash_${name}_test PRIVATE src ${shine_SOURCE_DIR}/src/lib)
@@ -164,6 +164,16 @@ if(MSVC)
   target_compile_options(ASH45 PRIVATE /utf-8)   # source files are UTF-8; avoids garbled text on Windows
 endif()
 target_compile_definitions(ASH45 PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_PLUGINHOST_VST3=1)
+# Audio Units are macOS-only (JUCE_PLUGINHOST_AU defaults to 0 in JUCE 8).
+# With this defined, addDefaultFormats() registers AudioUnitPluginFormat
+# and the scanner enumerates AUs from the system component registry.
+if(APPLE)
+  target_compile_definitions(ASH45 PRIVATE JUCE_PLUGINHOST_AU=1)
+  # JUCE's juce_audio_processors module does not link AudioUnit itself
+  # (its OSXFrameworks are only CoreAudio/CoreMIDI/AudioToolbox), so AU
+  # hosting needs the framework explicitly — both for osxcross and Xcode.
+  target_link_libraries(ASH45 PRIVATE "-framework AudioUnit")
+endif()
 if(UNIX AND NOT APPLE)
   target_compile_definitions(ASH45 PRIVATE JUCE_JACK=1 JUCE_ALSA=1)
 endif()

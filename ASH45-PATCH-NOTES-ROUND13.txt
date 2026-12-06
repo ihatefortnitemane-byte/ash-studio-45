@@ -1,0 +1,213 @@
+ASH Studio 45 — Notas do Patch — ROUND 13 (v0.3.25)
+=========================================================
+Data: 2026-12-05. Versao: 0.3.24 -> 0.3.25.
+Foco: preset WILL do "Ash Multiband" com os valores EXATOS do arquivo
+WILL.aupreset do Ricardo + resolucao do enigma da lei de ganho
+(comp amount = 0 no arquivo, mas o preset comprime forte).
+
+1) O ARQUIVO WILL.aupreset (decodificado aqui, nao confiado de memoria)
+-----------------------------------------------------------------------
+Arquivo: WILL.aupreset, 865 bytes, plist XML com um blob `data` de
+260 bytes. Formato do blob: cabecalho de 12 bytes (8 bytes zero +
+UInt32 count = 31) + 31 pares de (UInt32 param id, Float32 valor),
+big-endian — ID PRIMEIRO, valor depois.
+
+CORRECAO IMPORTANTE: o briefing desta round dizia "(Float32 valor +
+UInt32 param id)", o que desloca TODOS os rotulos de id em um.
+Re-decodei o arquivo do zero e confirmei: id vem antes do valor.
+Com a ordem corrigida, os valores batem com o que o Ricardo lembrava
+(thresholds proximos de -69/-59/-51/-52) e com os defaults do patent
+(crossovers 200/900/4000, headroom 30, attack 20 ms, release 40 ms).
+Com a ordem errada, os ids nao fariam sentido nenhum.
+
+Decode correto (31 pares):
+  id 0:   0.0      pre-gain (dB)
+  id 1:   0.0      post-gain (dB)
+  id 2:   200.0    crossover 1 (Hz)
+  id 3:   900.0    crossover 2 (Hz)
+  id 4:   4000.0   crossover 3 (Hz)
+  id 5:   -68.9128 threshold banda 1 (dB)
+  id 6:   -53.9738 threshold banda 2 (dB)
+  id 7:   -51.3343 threshold banda 3 (dB)
+  id 8:   -51.8430 threshold banda 4 (dB)
+  id 9-12: 30.0    headroom bandas 1-4 (dB)
+  id 13:  0.02     attack (s) = 20 ms
+  id 14:  0.04     release (s) = 40 ms
+  id 15-18: 0.0    comp amount bandas 1-4
+  id 1000-4000: 0.0 (estado interno, inerte p/ o som)
+  id 5000-12000: -120.0 (8 valores; estado interno/meters, inerte)
+Subtype 'mcmp' (0x6d636d70), type 'aufx', manufacturer 'appl',
+nome 'WILL'. EQ (ids 19-22) AUSENTE do arquivo -> 0 dB.
+
+2) NOVOS VALORES EXATOS DO PRESET WILL (tabela ashMbWill, Engine.hpp)
+--------------------------------------------------------------------
+  attack 20 ms, release 40 ms, pre-gain 0 dB, post-gain 0 dB
+  crossovers: {200, 900, 4000} Hz
+  thresholds: {-68.91, -53.97, -51.33, -51.84} dB
+  headroom: 30 dB (todas as bandas)
+  comp amount: 0 dB (todas as bandas)
+  EQ: 0 dB (todas as bandas)
+
+Mudancas vs 0.3.24: crossovers 192/768/3100 -> 200/900/4000;
+B2 threshold -59 -> -53.97 (o arquivo vence a memoria do Ricardo);
+comp amount 12 -> 0 (valor real do arquivo).
+Valores arredondados p/ 2 casas (erro <= 0.005 dB, inaudivel).
+
+3) O ENIGMA DO COMP AMOUNT = 0 E A LEI DE GANHO — DECIDIDO
+----------------------------------------------------------
+Problema: com a lei LIMITADA da Round 12 (reducao maxima = comp
+amount), comp = 0 daria ZERO compressao sempre. Mas o WILL comprime
+forte (foto da curva do Ricardo: banda 1 achata em ~-58 dB de saida;
+o som vocal dele depende disso). A lei da Round 12 estava ERRADA.
+
+Evidencias reunidas:
+  (a) O arquivo WILL: comp amount = 0.0 nas 4 bandas (decode proprio).
+  (b) Patente US 7,813,825, FIG. 1 (preset de fabrica "Fast and
+      Smooth", PDF extraido de patentimages.storage.googleapis.com):
+      comp amount = 0.0 nas 4 bandas, thresholds -60/-65/-80/-85,
+      headroom 30, attack 0.02 s, release 0.04 s, crossovers
+      200/900/4000, EQ 0. Ou seja: a Apple distribui um preset de
+      fabrica que FUNCIONA como compressor com comp = 0.
+  (c) A patente e uma patente de INTERFACE ("Multiband dynamic range
+      control graphical interface"); a FIG. 2 e uma curva de
+      transferencia generica (slope 1 abaixo do threshold, menor
+      acima; um limiter se aproxima de horizontal). Ela NAO contem
+      nenhuma formula de lei de ganho — a "lei limitada" da Round 12
+      foi uma inferencia, agora falsificada.
+  (d) Foto do Ricardo: a curva da banda 1 ACHATA em alto nivel
+      (saida ~-58 dB). Uma lei limitada nunca achata (o slope volta
+      a 1 acima de threshold+headroom).
+  (e) Buscas na web: nenhuma documentacao publica da lei DSP exata
+      do AU ("Apple doesn't ship any documentation whatsoever for
+      their settings" — guia AU do Amadeus Pro; foruns do Digital
+      Rebellion: ninguem resolveu o que os parametros significam).
+      O DSP da Apple e codigo fechado; a lei exata e indeterminada
+      por evidencia publica.
+
+DECISAO: lei NAO LIMITADA (soft-knee), implementada em Engine.hpp
+(caso Multiband de effectBlock) e espelhada na curva da UI (Main.cpp):
+  over = nivel_dB - threshold
+  compEff = min(comp, head)   // guarda: saida nunca diminui c/ entrada
+  GR = 0                       se over <= 0
+  GR = over * (over + compEff) / (over + head)   se over > 0
+Propriedades: knee suave (slope na saida = 1 - compEff/head no
+threshold); a saida tende ao teto threshold + head - compEff (a
+curva ACHATA — igual a foto); com comp = 0, GR = over^2/(over+head)
+— compressao real em todos os niveis acima do threshold; head = 0
+vira hard limiter no threshold (sem divisao por zero: o ramo over>0
+nunca divide por zero quando head=0 porque over+head = over > 0).
+O que o comp amount faz agora: aprofunda a compressao e abaixa o
+teto de saida (thr+head-comp); nao e mais "reducao maxima".
+O knob mantem o nome "Comp Amount" e o range 0-20 dB (igual ao AU).
+
+Checagem contra a foto (banda 1 do WILL, comp=0, head=30,
+thr=-68.91): a curva nova dobra (slope 0.5) com saida ~-60 dB,
+dentro do erro de leitura da foto (~-58 dB). A lei limitada nunca
+achataria; a alternativa "knee + cauda ilimitada" achataria so em
+-38.91 dB (19 dB fora). WILL banda 1 com a lei nova: ~30 dB de GR
+em picos de -20 dB, ~14 dB no corpo (-40 dB), ~4 dB ate em -55 dB;
+saida limitada a -38.91 dB.
+
+4) ARQUIVOS ALTERADOS (backups *.r13.orig)
+-------------------------------------------
+- src/Engine.hpp: tabela WILL + comentario (valores exatos do arquivo,
+  mapa de param ids, nota comp=0); lei de ganho reescrita (limitada ->
+  soft-knee nao limitada, com comentario de raciocinio); comentario
+  do caso Multiband atualizado p/ R13.
+- src/Main.cpp: curva de transferencia do FXEditor (linha ~192)
+  reescrita p/ a mesma lei; About 0.3.24 -> 0.3.25;
+  getApplicationVersion() -> "0.3.25".
+  ATENCAO (licao da Round 12 reaprendida na pratica): a linha 192 e
+  minificada (2363 caracteres); um comentario `//` no meio dela
+  engole o resto da linha e quebra o build (o primeiro build macOS
+  desta round falhou com 20 erros por isso). Comentarios dentro de
+  linha minificada TEM que ser `/* */`.
+- CMakeLists.txt: VERSION 0.3.24 -> 0.3.25.
+- tests/multiband.cpp: (a) unidade agora testada com sinal quieto
+  (amp 0.05, -26 dB, abaixo do thr -18) porque comp=0 NAO e mais
+  passthrough; (c) expectativas da lei reescritas p/ a lei nova
+  (constante: 0 / -6.67 / -24 dB; seno -4.2 dB); NOVO (c2): comp=0
+  ainda comprime (GR -3.33 / -18 dB) e a saida achata/caps (0 dB in
+  -> out 0.046, +20 dB in -> out 0.056, razao < 2); (d) reconstrucao
+  broadband com senos quietos (0.05); (e) janelas de balistica
+  re-derivadas da lei nova (estabilizado ~-3.3 dB); (h) WILL com os
+  valores exatos do arquivo; (i) roundtrip v17 atualizado.
+  (b) isolamento, (f) determinismo, (g) bypass, (j) migracao v16->v17
+  inalterados.
+- tests/variants.cpp: reconstrucao de unidade com senos quietos
+  (0.05 / 0.025, abaixo do thr -18) + comentario R13. Linha 11
+  (GR banda 1 em 70 Hz) inalterada.
+
+Correcao de teste encontrada no caminho: factoryInsert e save/load
+de projeto passam os valores por `float` (Preset::values e
+vector<float>), entao `==` exato nos thresholds nao-inteiros falha
+(float(-68.91) ~= -68.910004 != double -68.91). Os checks (h)
+factoryInsert e (i) roundtrip agora usam tolerancia de 0.001 dB
+nos thresholds. A migracao v16->v17 (Project.hpp, comp 12 quando o
+ratio antigo > 1) e seu teste (j) foram intencionalmente mantidos —
+a migracao mapeia um multiband antigo baseado em ratio p/ o modelo AU.
+
+5) CONSEQUENCIA CONHECIDA (nao e bug)
+--------------------------------------
+Os outros presets de fabrica (Gentle Master comp 4, Vocal Control
+comp 8, Bass Tightening comp 10) NAO foram re-ajustados — com a lei
+nova eles comprimem MAIS do que em 0.3.24 (a parte ilimitada foi
+somada). Se soarem exagerados, os valores de comp deles precisam ser
+re-ajustados p/ baixo numa proxima round.
+
+6) TESTES — 38/38 PASSAM (build novo /tmp/ash45-core15,
+   -DASH_CORE_ONLY=ON, ctest 5.50 s)
+-----------------------------------------------------------
+Primeira rodada: 37/38 — so native_multiband falhou no check (h)
+factoryInsert (o problema float-roundtrip acima). Apos a correcao
+de tolerancia: 100% passed, 0 failed out of 38.
+
+Valores medidos do multiband (batem com os calculos da lei):
+  (a) unidade abaixo do threshold OK
+  (b) isolamento OK (100 Hz -> banda 1 -5.595 dB; 10 kHz -> banda 4
+      -5.724 dB)
+  (c) lei de ganho OK (constante: 0 / -6.6618 / -23.9942 dB;
+      seno 100 Hz -4.2621 dB)
+  (c2) comp=0 ainda comprime OK (GR -3.32986 / -17.9947 dB;
+      out 0dB=0.0464159, +20dB=0.0562341)
+  (d) reconstrucao broadband OK (razao 0.98787)
+  (e) balistica OK (2ms -0, 20ms -0.85988, estabilizado -3.28989,
+      off+2ms -3.3246, off+40ms -0.126687, off+400ms -0 dB)
+  (f) determinismo OK (bit-identico, preset WILL)
+  (g) bypass OK (bit-identico a entrada)
+  (h) preset WILL OK (valores exatos do arquivo)
+  (i) roundtrip v17 OK
+  (j) migracao v16->v17 OK
+Teste variants tambem passa (pitch 450.122 Hz, razao 0.977521).
+
+7) BUILD macOS (.app) — RECONSTRUIDO E VERIFICADO
+--------------------------------------------------
+Toolchain osxcross (~/workspace/daw/macos-cross/), build dir
+existente ~/workspace/daw/macos-cross/build-mac/, Release, com a
+flag de linker do compiler-rt (ASH45-PATCH-NOTES-ROUND9.txt).
+Build OK (exit 0). Verificado:
+  - Mach-O 64-bit x86_64 executable, 14.266.072 bytes
+  - LC_VERSION_MIN_MACOSX 10.13, sdk 11.3
+  - AudioUnit.framework linkado (dylibs-used) + 50 simbolos
+    AudioUnitPluginFormat
+  - strings "Ash Multiband" (2x) e "WILL (Lil Peep Vocals)" (1x)
+  - Info.plist CFBundleShortVersionString/CFBundleVersion 0.3.25
+  - bundle id com.ashstudio45.ash45
+  - bit executavel setado (-rwxrwx---)
+  - binario dentro do zip byte-identico ao build
+    (md5 6f6746601d70d9ba4a0172fad922ed9d)
+
+8) LIMITES HONESTOS
+-------------------
+- Binario macOS NUNCA executado aqui (nao roda em Linux) — apenas
+  verificacao estrutural; o Ricardo testa no Hackintosh.
+- Build GUI Windows NAO validado no MSVC.
+- A lei exata do AU da Apple e INDETERMINADA por evidencia publica
+  (DSP fechado). A lei nova e o modelo que melhor encaixa TODA a
+  evidencia disponivel (arquivo WILL, preset de fabrica da patente,
+  foto da curva, comportamento audivel). O ouvido do Ricardo no
+  vocal decide se o WILL soa igual; se soar "solto demais" nos
+  graves, os parametros livres restantes sao o formato do knee e o
+  papel do comp amount — ambos indeterminados publicamente.
+- O teste decisivo desta round e o A/B do Ricardo: AU multiband
+  (WILL) vs Ash Multiband nativo (WILL) no mesmo vocal.

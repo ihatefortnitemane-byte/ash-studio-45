@@ -38,6 +38,7 @@ public:
 
  void prepare(double sampleRate) {
   sr_ = std::clamp(sampleRate, 8000.0, 384000.0);
+  mixCoeff_ = 1.0f - std::exp(-1.0f / float(sr_ * 0.010)); // R11: era recalculado por amostra em process()
   ringSize_ = std::max(16384, int(std::ceil(sr_ * 0.5)));
   ring_.assign(size_t(ringSize_), 0.0f);
   dryL_.assign(size_t(ringSize_), 0.0f);
@@ -60,12 +61,13 @@ public:
   st_->setTempo(1.0f);
   st_->setRate(1.0f);
   st_->setPitch(1.0f);
-#ifdef ASH_TUNE_QUICKSEEK
-  st_->setSetting(SETTING_USE_QUICKSEEK,1); // busca mais rapida de ponto de emenda (WSOLA): menos CPU, qualidade quase igual
-#endif
-#ifdef ASH_TUNE_NOAA
-  st_->setSetting(SETTING_USE_AA_FILTER,0);
-#endif
+ // R11: desliga o AA filter do SoundTouch (SETTING_USE_AA_FILTER,0).
+ // O filtro FIR anti-alias do rate-transposer e pulado; p/ correcao de
+ // pitch de poucos semitons o aliasing e desprezivel e o custo some.
+ // (QuickSeek NAO e ligado: ele muda os pontos de emenda do WSOLA e a
+ // latencia real deixa de bater com a medida no warm-up — o teste
+ // native_tune45_latency quebra em 22050/44100. Medido aqui.)
+ st_->setSetting(SETTING_USE_AA_FILTER,0);
   // Aquecimento determinístico: alimenta silencio ate o SoundTouch entregar o
   // primeiro audio (e kPrebuffer quadros). Esse instante e a latencia real entre
   // entrada e saida (medida: ~93 ms a 44,1 kHz), e a usamos para alinhar o dry.
@@ -152,9 +154,8 @@ public:
 
   // Transicao suave entre dry e processado (10 ms); evita cliques quando o
   // SoundTouch ainda nao tem audio pronto ou quando o Wet muda.
-  const float coeff = 1.0f - std::exp(-1.0f / float(sr_ * 0.010));
   const float target = has ? float(std::clamp(params_.wet, 0.0, 1.0)) : 0.0f;
-  processedMix_ += (target - processedMix_) * coeff;
+  processedMix_ += (target - processedMix_) * mixCoeff_;
   processedMix_ = std::clamp(processedMix_, 0.0f, 1.0f);
   l = dl + ((has ? pl : dl) - dl) * processedMix_;
   r = dr + ((has ? pr : dr) - dr) * processedMix_;
@@ -169,7 +170,7 @@ private:
  int analysisFast_ = 264, analysisPhase_ = 0, decimationFast_ = 3;
  int sinceAnalysis_ = 0, blockFill_ = 0, fifoCapacity_ = 0, fifoRead_ = 0, fifoWrite_ = 0, fifoFrames_ = 0, latency_ = 0;
  bool started_ = false, processed_ = false;
- float detectedHz_ = 0.0f, targetRatio_ = 1.0f, smoothedRatio_ = 1.0f, processedMix_ = 0.0f;
+ float detectedHz_ = 0.0f, targetRatio_ = 1.0f, smoothedRatio_ = 1.0f, processedMix_ = 0.0f, mixCoeff_ = 0.0f;
 
  void flushBlock() {
   const float amount = float(std::clamp(params_.amount, 0.0, 1.0));

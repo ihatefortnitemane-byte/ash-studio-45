@@ -1,4 +1,4 @@
 #include "FactoryPresets.hpp"
 #include <iostream>
 int main(){using namespace ash;int count=0;for(int k=1;k<fxCount;++k){auto list=factory(FX(k));for(int id=2;id<int(list.size())+2;++id){Engine e;e.tracks.resize(1);Clip c;c.l.resize(44100);c.r.resize(44100);for(size_t j=0;j<c.l.size();++j){c.l.mut()[j]=.3f*std::sin(j*.13);c.r.mut()[j]=.27f*std::sin(j*.19);}e.tracks[0].clips.push_back(std::move(c));e.tracks[0].fx[0]=factoryInsert(FX(k),id);if(e.tracks[0].fx[0].presetId!=id)return 2;e.toggle();float l[256],r[256];double energy=0;for(int i=0;i<170;i++){e.render(l,r,256);for(int j=0;j<256;j++){if(!std::isfinite(l[j])||!std::isfinite(r[j]))return 3;energy+=std::abs(l[j])+std::abs(r[j]);}}// Gate may correctly mute quieter input on certain settings.
- if(energy==0&&FX(k)!=FX::Gate)return 4;++count;}}std::cout<<count<<" named factory presets passed finite-output smoke tests\n";return count==111?0:5;}
+ if(energy==0&&FX(k)!=FX::Gate)return 4;++count;}}std::cout<<count<<" named factory presets passed finite-output smoke tests\n";return count==112?0:5;}

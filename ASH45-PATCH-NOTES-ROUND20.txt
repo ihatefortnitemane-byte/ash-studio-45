@@ -1,0 +1,199 @@
+ASH STUDIO 45 — NOTAS DA RODADA 20 (v0.3.32)
+===============================================
+Data: 2026-12-06. Objetivo: replicar o "brilho" do AUMultibandCompressor
+no Ash Multiband nativo. O Ricardo ouviu a 0.3.31 e disse "ta bem parecido
+agora" — o gap restante era pequeno e os alavancas estavam claros.
+
+1. RE-MEDICAO (vocal real, mesma tomada, 163.5 s, 44.1 kHz estereo)
+-------------------------------------------------------------------
+Arquivos: r16_au.wav (int16) e ash31_real.wav (float32) — atencao ao
+dtype ANTES do astype (a 0.3.31 e float32). Medicao reproduzida do zero
+(r20_measure.py): os numeros da tabela abaixo foram CONFIRMADOS.
+
+AU (alvo):   niveis B1 -42.09 / B2 -37.81 / B3 -35.54 / B4 -38.44 dBFS
+             GRs 14.13 / 18.75 / 14.60 / 7.73 dB; geral -31.86; crest 22.73;
+             centroide 2911 Hz.
+0.3.31:      niveis B1 -43.93 / B2 -37.16 / B3 -35.29 / B4 -38.98 dBFS
+             GRs 15.97 / 18.10 / 14.35 / 8.27 dB; geral -31.83 (+0.03 dB);
+             crest 26.01 (+3.28 dB); centroide 2752 Hz.
+             Bandas vs AU: <200 -1.89, 200-900 +0.61, 900-4k +0.22, >4k -0.57 dB.
+             Presenca 2-5k +0.94 dB; ar 10-16k -0.65 dB; agudos 4-16k -0.53 dB.
+             1/3 de oitava: 5-16 kHz todos -0.3 a -1.0 dB (o gap de brilho);
+             2500-4000 Hz +0.6 a +1.8 dB; dip 250-315 Hz -3.2 a -3.4 dB;
+             630 Hz +2.7 dB; sub profundo 50-100 Hz -3.7 a -5.5 dB (B1 passou).
+             Rolloff 85%: 8812 vs AU 9335 Hz; 95%: 10357 vs 10471 Hz.
+             Envelope corr 0.9948, aligned corr 0.7837.
+
+2. O GAP DE BRILHO
+------------------
+O AU tem ~0.5-1.0 dB a mais em 5-16 kHz de forma consistente. A causa
+principal e B4: o GR do nativo em B4 estava 0.54 dB ACIMA do alvo
+(8.27 vs 7.73) — o nativo comprimia os agudos demais. Reduzir o comp
+de B4 deixa os agudos passarem. B1 tambem passou (15.97 vs 14.13, +1.84 dB)
+e B2/B3 ficaram um pouco abaixo (18.10 vs 18.75; 14.35 vs 14.60).
+
+3. CALIBRACAO COM DUAS ANCORAS REAIS (novidade desta rodada)
+------------------------------------------------------------
+Pela primeira vez ha DOIS pontos medidos na vocal real para o mapeamento
+comp -> GR (antes era so a ancora 0.3.30):
+
+  0.3.30 comps [12.8/21.6/14.2/11.5] -> GRs [9.42/16.24/13.77/8.60]
+  0.3.31 comps [20.7/25.4/15.1/10.8] -> GRs [15.97/18.10/14.35/8.27]
+
+Interpolacao linear por banda (GR escala ~linearmente com o comp na lei
+limitada) da os alvos: B1 ~18.5, B2 ~26.7, B3 ~15.5, B4 ~9.7 dB.
+
+Os fatores de transferencia (harness / vocal real) foram RE-MEDIDOS nos
+dois pontos (r20_transfer.py):
+  no ponto 0.3.30: F = [1.492, 1.162, 1.063, 0.911]
+  no ponto 0.3.31: F = [1.338, 1.186, 1.077, 0.874]
+F DEPENDE do comp: B1 cai quando o comp sobe (o GR satura perto do cap),
+B2/B3 quase planos, B4 cai levemente. O F=1.51 do R19 estava um pouco
+agressivo para B1 — foi isso que fez o B1 passar 1.84 dB no 0.3.31.
+
+Otimizacao conjunta (r20_opt.py): coordinate descent com F(comp)
+interpolado linearmente entre as duas ancoras, partindo de
+[18.5, 26.7, 15.5, 9.7]. Convergiu em [18.5, 27.2, 15.5, 9.7]
+(so B2 mexeu, 26.7 -> 27.2), erro total 0.34 dB.
+
+4. NOVOS COMPS DO WILL (unica mudanca de preset)
+-------------------------------------------------
+  B1 18.5 / B2 27.2 / B3 15.5 / B4 9.7 dB
+  (antes: 20.7 / 25.4 / 15.1 / 10.8 dB)
+
+NADA mais mudou no WILL: crossovers 200/900/4000, thresholds
+-68.91/-53.97/-51.33/-51.84, headroom 30, attack 20 ms, release 40 ms,
+pre/post 0, EQ 0 (valores exatos do WILL.aupreset). Lei LIMITADA e
+detector de PICO inalterados. B2 = 27.2 dB cabe no range 0..30 dB
+estendido no R19 (Project.hpp + knob Comp Amount) — nenhuma extensao
+de range foi necessaria nesta rodada.
+
+5. PREVISAO (harness + fatores de transferencia; NAO e medicao)
+----------------------------------------------------------------
+Metodo do harness (F(comp) interpolado):
+  niveis -42.22 / -37.77 / -35.45 / -38.36 vs AU -42.09/-37.81/-35.54/-38.44
+  GRs 14.26 / 18.71 / 14.51 / 7.65 vs AU 14.13/18.75/14.60/7.73
+  geral -31.82 vs AU -31.86 (+0.04 dB); erro total de GR 0.34 dB
+Metodo das duas ancoras (interpolacao linear direta, cross-check):
+  GRs 14.15 / 18.98 / 14.61 / 7.75; niveis -42.11/-38.04/-35.55/-38.46
+  geral -31.94 (-0.08 dB); erro total 0.28 dB
+Os dois metodos concordam dentro de ~0.3 dB. Todos os GRs previstos
+estao dentro de ~0.3 dB dos alvos do AU; o nivel geral dentro de 0.1 dB.
+A validacao REAL e o re-export do Ricardo com a 0.3.32 (mesma vocal,
+mesmo procedimento A/B) — cada rodada ate aqui errou a previsao em
+0.3-9 dB de erro total de GR na vocal real; nao afirmar que bateu no AU
+antes de medir.
+
+6. O DIP 250-315 Hz E O BUMP 630 Hz (investigados, NAO corrigiveis por comp)
+------------------------------------------------------------------------------
+Analise de ganhos ABSOLUTOS por 1/3 de oitava (r20_dip.py, r20_dip2.py):
+- O dip NAO e o nativo afundando 250-315 Hz — e o AU NAO comprimindo
+  essa faixa tanto quanto a media de B2: ganho do AU em 250 Hz -14.81 dB
+  vs GR medio de B2 18.75 dB; o ganho real do nativo em 250 Hz e -18.13 dB,
+  ~igual ao seu GR de B2 (18.10). Consistente com o AU ter uma transicao
+  de crossover MAIS LARGA/RASA em 200 Hz que o LR4 (24 dB/oct) do nativo —
+  o GR mais leve de B1 "vaza" para 250-315 Hz no AU. Estrutural (desenho
+  do crossover), nao corrigivel por comp. Um crossover de ordem menor e
+  candidato para uma rodada futura, nao para esta.
+- O bump 630 Hz: o AU comprime 630 Hz ~2 dB MAIS que sua media de B2
+  (correlacao temporal — a energia dessa frequencia ocorre nos trechos
+  mais altos); o ganho do nativo em 630 Hz bate com sua media de banda.
+  Tambem nao corrigivel por comp.
+
+7. CREST (+3.28 dB) E O DIAGNOSTICO DE ATTACK (resolvido: NAO e o attack)
+--------------------------------------------------------------------------
+O harness com override de attack/release (r20_harness_atk.cpp) foi
+testado no ponto dos novos comps (r20_crest2.py). Primeiro houve um
+falso "sem efeito": o override nao estava sendo aplicado (argv incompleto
+— o harness exige argc>=16, thresholds + xovers + atk/rel). Depois de
+corrigir a chamada, o override aplica de verdade (linha "attack override"
+impressa) e os resultados sao conclusivos:
+
+  attack 20 ms / release 40 ms (valores do arquivo): crest 27.68, erro GR 0.31 dB
+  attack 10 ms: crest 27.84, erro GR 0.68 dB
+  attack  5 ms: crest 27.92, erro GR 1.04 dB
+  attack  2 ms: crest 27.98, erro GR 1.28 dB
+  release 120 ms: crest 27.80, erro GR 0.78 dB
+  release 200 ms: crest 27.87, erro GR 1.09 dB
+
+Attack MAIS RAPIDO PIORA o crest (+0.24 dB a 5 ms) E o erro de GR —
+ele tira mais GR do corpo do que do pico. Release mais lento tambem
+piora os dois. Os valores do arquivo (20/40 ms) sao os MELHORES entre
+os testados. O crest residual e ESTRUTURAL (lei limitada + detector de
+pico deixam transientes passarem; o AU controla os picos de outro jeito
+que nao da para replicar a partir do arquivo) — NAO e problema de
+ballistics, e o attack NAO foi alterado. O crest do harness (27.68)
+superestima o crest real (o R19 previu 26.82 e mediu 26.01).
+
+8. MUDANCAS DE CODIGO
+---------------------
+- src/Engine.hpp: ashMbWill comps {20.7, 25.4, 15.1, 10.8} -> {18.5, 27.2, 15.5, 9.7};
+  comentario de calibracao atualizado (R20, duas ancoras, F re-medidos);
+  comentario obsoleto "0..25 dB" no caso Multiband corrigido para 0..30 dB.
+- src/FactoryPresets.hpp: comentario de calibracao R19 -> R20.
+- src/Main.cpp: About "Version 0.3.31" -> "Version 0.3.32";
+  getApplicationVersion() "0.3.31" -> "0.3.32".
+- CMakeLists.txt: VERSION 0.3.31 -> 0.3.32.
+- tests/multiband.cpp: (c2) comps R20; (h) WILL comps; (i) roundtrip;
+  (l) faixas re-centradas nos novos comps (B1 cap -18.5, B2 cap -27.2,
+  B3 ~-14.9, B4 ~-6.7); (m) faixas re-centradas nos GRs dinamicos
+  medidos/estimados com os novos comps (B1 ~18.9, B2 ~23.8, B3 ~14.1, B4 ~7.8).
+- Backups *.r20.orig dos arquivos editados (nao vao no zip).
+
+9. TESTES
+---------
+Build fresco: ~/workspace/daw/r16-work/build-core24
+(cmake -DASH_CORE_ONLY=ON -DCMAKE_BUILD_TYPE=Release; build 0 erros).
+ctest: 38/38 PASSARAM (6.28 s), 0 falhas.
+Multiband (valores medidos com os novos comps):
+  (h) WILL preset OK (comp 18.5/27.2/15.5/9.7)
+  (i) v17 project roundtrip OK
+  (l) GRs senos: B1 -18.50 (cap), B2 -27.20 (cap), B3 -14.86, B4 -6.72 dB;
+      -68.91 vs -53: -18.50 vs -14.37 dB (sem piso, confirmado)
+  (m) GRs dinamicos in-test: B1 19.10, B2 23.71, B3 14.07, B4 7.68 dB
+      (previstos ~18.9/~23.8/~14.1/~7.8 — dentro das faixas)
+
+10. BUILD macOS (.app via osxcross)
+------------------------------------
+Toolchain ~/workspace/daw/macos-cross/ (osxcross 3.2.2, sdk 11.3, alvo
+10.13). Re-configuracao via dispatcher
+x86_64-apple-darwin20.4-cmake (OSXCROSS_C_COMPILER/CXX=clang);
+build exit 0 em ~59 s, 285 warnings (so os sign-conversion pre-existentes
+do Main.cpp), 0 erros. Build dir: ~/workspace/daw/macos-cross/build-mac/.
+
+Verificado no binario:
+  - Mach-O 64-bit x86_64
+  - LC_VERSION_MIN_MACOSX 10.13, sdk 11.3
+  - AudioUnit.framework linkado
+  - strings "Ash Multiband" (2x) e "WILL (Lil Peep Vocals)" (1x) presentes
+  - versao 0.3.32 ("0.3.32" 2x, "Version 0.3.32" 1x)
+  - bit executavel setado (-rwxrwx---)
+  - md5 identico build/copia/zip: b69bf01d3b7fd067f067b259406fcac1
+    (14.266.072 bytes)
+
+11. ENTREGAVEIS
+---------------
+  ~/workspace/daw/ASH45-macos-x86_64-v0.3.32.zip (5.216.352 bytes, 8 files)
+  ~/workspace/daw/ASH45-patched-v8.16-2026-12-06.zip (400.674 bytes, 122 files
+   — mesma lista da v8.15 + estas notas; inclui JUCE/CMakeLists.txt,
+   sem *.orig, sem build dirs, sem a copia aninhada ASH-Studio-45/,
+   sem .appimage-tools, sem backups .bak/.recovery_copy)
+
+12. LIMITES HONESTOS
+--------------------
+- Os novos comps sao CALIBRADOS a partir de DUAS ancoras reais + reconstrucao
+  corrigida por transferencia — a validacao real e o Ricardo re-exportar o
+  A/B com a 0.3.32 e a gente re-medir. Previsao nao e medicao.
+- O crest residual (+3.28 dB na 0.3.31) e o dip 250-315 Hz / bump 630 Hz
+  provavelmente NAO sao resolviveis por comp — sao estruturais (lei,
+  detector, desenho do crossover). O attack 20/40 ms do arquivo e o
+  melhor entre os testados; nao mexer nele sem evidencia nova.
+- O DSP exato do AU e codigo fechado e subdeterminado; o enigma
+  "comp = 0 no arquivo" continua ABERTO (o arquivo diz comp 0 em todas
+  as bandas, mas as medicoes dizem que a lei limitada com comp ~10-27 dB
+  e a que mais se aproxima).
+- Binario macOS NUNCA executado aqui (build cruzado osxcross); build
+  de GUI no Windows NAO validado no MSVC.
+- Os outros presets de fabrica (Gentle Master, Vocal Control, Bass
+  Tightening) NAO foram re-calibrados depois das mudancas de lei/detector
+  (R18) — consequencia conhecida, pendente.

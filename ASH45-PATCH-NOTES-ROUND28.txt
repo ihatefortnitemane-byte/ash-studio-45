@@ -1,0 +1,126 @@
+ASH45 PATCH NOTES — ROUND 28 (v0.3.38)
+==========================================
+Data: 2026-12-06. Base: v0.3.37. Nada de DSP mudou (o compressor Ash Multiband /
+"Heavy Compression" e identico ao 0.3.36/0.3.37, bit a bit).
+
+PROBLEMA (relatado pelo Ricardo no Linux/CachyOS LXQt)
+------------------------------------------------------
+- Open Project: o botao nao faz nada.
+- Save Track Preset / Load Preset Into Selected Track / New Track From Preset:
+  nada acontece.
+- Export (WAV/MP3): nada acontece.
+- Import Audio (botao): FUNCIONA.
+- Arrastar audio para importar: NAO funciona (Linux e Mac).
+
+DIAGNOSTICO — DIALOGOS (confirmado lendo o codigo do JUCE 8.0.10)
+-----------------------------------------------------------------
+Todas as acoes que falham usam FileChooser::launchAsync com o dialogo NATIVO
+(4o argumento do construtor omitido = useNativeDialogBox true). A unica acao
+que funciona, Studio::importAudio(), passa `false` (navegador interno do JUCE).
+
+No Linux, o dialogo nativo do JUCE (juce_FileChooser_linux.cpp) executa um
+processo filho `zenity --file-selection` ou `kdialog --getopenfilename`:
+  isPlatformDialogAvailable() = exeIsAvailable("zenity") || exeIsAvailable("kdialog")
+O construtor faz useNativeDialogBox = useNativeBox && isPlatformDialogAvailable(),
+entao SE zenity/kdialog nao existissem, haveria fallback automatico para o
+navegador interno. O Ricardo confirmou que `zenity` EXISTE (/usr/bin/zenity,
+kdialog nao) — entao o caminho nativo e tomado, o dialogo e tentado e morre
+silenciosamente: o filho nao devolve nada, o callback dispara com resultado
+vazio e cada callback retorna cedo (arquivo vazio/inexistente). O app nao faz
+nada, sem erro nenhum.
+
+Teoria inicial ("zenity ausente") MORTA pelo teste do Ricardo. Teoria viva:
+o ambiente do AppImage quebra o processo filho zenity. Suspeito principal
+era a libpng16 embutida (o AppImage empacota libpng16.so.16 1.6.43 e o AppRun
+a poe na frente do LD_LIBRARY_PATH — modo classico de falha de AppImage com
+binarios GTK do sistema). TESTE FEITO NESTA VM (Ubuntu 24.04, zenity 4.0.1
+instalado aqui): `zenity --file-selection` abre e fica vivo por 6 s TANTO
+limpo QUANTO com o diretorio lib do AppImage no LD_LIBRARY_PATH — o crash
+NAO foi reproduzido aqui. A libpng embutida nao quebra o zenity desta VM.
+O mecanismo exato no CachyOS dele (zenity/GTK4 mais novo do Arch, ou outro
+fator de ambiente) continua NAO PROVADO. O fix vale mesmo assim: ele desvia
+do dialogo nativo por completo no Linux, igual ao Import Audio que ja
+funciona. A validacao real e o teste dele no CachyOS.
+
+FIX A — DIALOGOS (entregue)
+----------------------------
+Novo helper (Main.cpp, namespace anonimo, antes do MidiWorkspace):
+  bool ashUseNativeDialog(){
+  #if JUCE_LINUX
+   return false; // navegador interno do JUCE (zenity/kdialog morre sob o AppImage)
+  #else
+   return true;  // macOS/Windows continuam com o dialogo nativo
+  #endif
+  }
+Passado como 4o argumento em TODOS os FileChooser de src/Main.cpp:
+  - "Load drum sample" (MidiWorkspace, linha ~438)
+  - "Import Drum Kit archive" (~784)
+  - "Save project as" (~967)
+  - "Save track preset" (~975)
+  - "Load preset into selected track" / "New track from preset" (~980)
+  - "Save native project" (~996)
+  - "Open native project" (~997)
+  - "Export ..." (~1012)
+  - "Load Quick Sampler audio" (samplerLoadButton, ~1302)
+  - "Import audio" (~1205) JA passava `false` — nao mexido (no Mac/Windows ele
+    continua com o navegador interno, como sempre foi).
+E em src/PluginScanner.hpp (mesma regra, helper proprio `ash_scan::ashUseNativeDialog`
+no namespace ash_scan — o header e incluido antes do helper de Main.cpp):
+  - "Choose plugin folder" (~75)
+Verificacao por grep: 11 construcoes make_unique<FileChooser> em src/, TODAS
+com 4o argumento (9x ashUseNativeDialog, 1x false, 1x ash_scan::ashUseNativeDialog);
+nenhuma construcao sem 4o argumento ou com `true` fixo. Nenhum outro ponto de
+dialogo existe (sem chamadas browseFor* fora do launchAsync).
+
+FIX B — DRAG-AND-DROP (investigado, NADA MUDADO)
+-------------------------------------------------
+Nao foi encontrada causa no codigo; por isso nada foi alterado (mudanca
+especulativa proibida pela regra da rodada). O que foi lido e descartado:
+ 1. A busca do alvo NAO para no MidiWorkspace: DragHelpers::findDragAndDropTarget
+    (juce_ComponentPeer.cpp) percorre getParentComponent() e retorna o primeiro
+    FileDragAndDropTarget interessado — MidiWorkspace desinteressado (fora do
+    modo Rack) e pulado e o Studio (pai) recebe o drop. Teoria MORTA.
+ 2. File::hasFileExtension com lista ';' funciona (juce_File.cpp: recursao no
+    ';'). A extensao em isInterestedInFileDrag nao e o bug.
+ 3. `importing` travado em true: descartado — e resetado no fim de decodeAudio
+    (Main.cpp ~1205) e o Import Audio funciona, logo esta false.
+ 4. Xdnd no Linux: JUCE aceita text/uri-list (allowedMimeTypes[3]), a janela e
+    Xdnd-aware, handleDragAndDropDrop -> handleDragDrop -> findDragAndDropTarget
+    -> filesDropped (async). Caminho correto no JUCE.
+ 5. macOS: a view registra NSPasteboardTypeFileURL (+ promise + string) e
+    performDragOperation -> handleDragDrop, mesmo caminho. Correto no JUCE.
+ 6. filesDropped -> decodeAudio -> finishImport: PROVADO na Round 11 com um
+    drop fabricado (hook temporario, removido).
+ Hipoteses restantes (todas ambientais, nao provaveis daqui): negociacao Xdnd
+ com o gerenciador de arquivos (PCManFM-Qt no LXQt; Finder no Mac), ou o caso
+ limite `file://localhost/...` no parse de URIs do JUCE (o replace de "file://"
+ deixa "localhost/..." — caminho relativo que nao existe). Para avancar seria
+ preciso o teste real na maquina dele (o que acontece ao arrastar: cursor muda?
+ destaque? nada?) ou um log do Xdnd. O usuario sera orientado a descrever o
+ comportamento exato.
+
+VERSAO
+------
+0.3.37 -> 0.3.38 (CMakeLists.txt + Main.cpp x2: About + getApplicationVersion).
+
+TESTES
+------
+38/38 em build novo (r16-work/build-core30, ctest). Nenhuma expectativa numerica
+foi afrouxada (nenhum teste toca em FileChooser — os testes sao de DSP).
+
+VERIFICACAO (nao executado no Mac; AppImage so sob Xvfb aqui)
+--------------------------------------------------------------
+- .app: Mach-O x86_64, min 10.13, sdk 11.3, AudioUnit ligado, strings
+  "Ash Multiband" + "Heavy Compression", Info.plist 0.3.38, exec bit, md5
+  identico entre build/copia/zip.
+- AppImage: lancado sob Xvfb, janela aberta, processo vivo.
+- Zips 0.3.37 intactos (rede de seguranca).
+
+LIMITES HONESTOS
+----------------
+- O fix de dialogos foi verificado por inspecao de codigo + o precedente do
+  Import Audio, NAO rodando no CachyOS do Ricardo — o teste dele e a validacao
+  real. Se algum dialogo ainda nao abrir la, o proximo passo e pedir o que
+  aparece (ou nao aparece) e, se preciso, um log.
+- Drag-and-drop continua sem solucao (ver Fix B).
+- Binario macOS nunca executado aqui; build Windows nao validado no MSVC.

@@ -1,0 +1,138 @@
+# ASH Studio 45 — Notas da Rodada 14 (v0.3.26)
+
+Data: 2026-12-05. Base: v0.3.25 (Round 13).
+Problema (Ricardo, testando o 0.3.25 no Hackintosh): o knob de Threshold do
+Ash Multiband so vai ate -60 dB, mas o preset WILL precisa da banda 1 em
+-68.91 dB. A tabela do preset ja escrevia -68.91 direto no DSP, mas o editor
+mostrava -60 — e mexer no knob destruia o valor do preset.
+
+## Auditoria: o que clampava o threshold (5 pontos, nao 1)
+
+1. FXEditor::params() (Main.cpp:182, caso Multiband): Threshold {-60, 0}.
+   E a fonte do sintoma: o knob e criado com setRange(-60, 0). O refresh()
+   faz setValue(-68.91, dontSendNotification) — o JUCE clampa o valor do
+   slider p/ -60 sem disparar onValueChange, entao abrir o editor NAO
+   destruia o DSP (continuava -68.91), mas o knob mostrava -60; ao TOCAR no
+   knob, o onValueChange escrevia o valor clampado em bands[].gain e o
+   -68.91 se perdia. -> {-120, 0}.
+2. applyAutomation() (Engine.hpp:328): a.gain = clamp(v, mb ? -60. : -24., 24.).
+   Clamp do LADO DO DSP: uma lane de automacao no threshold do Multiband
+   clampava p/ -60 a cada bloco, mesmo com o editor corrigido. -> mb ? -120.
+3. autoRange() (Main.cpp:789): lane de automacao do Multiband (j==1,
+   Threshold) retornava {-24, 0}. O automationPoint() calcula o valor do
+   ponto a partir desse range — um ponto nunca poderia ficar abaixo de -24 —
+   e o desenho da lane mapeia (valor-lo)/(hi-lo), entao -68.91 desenharia
+   fora da lane. -> {-120, 0}.
+4. Curva de transferencia no editor (Main.cpp:192, paint()): o eixo de
+   entrada era fixo -60..0 (in = -60 + j*0.6; y = top+h*(1-(out+60)/60)) —
+   o joelho em -68.91 ficava fora do grafico. -> eixo ADAPTATIVO:
+   lo = min(-60, threshold - 20); entrada lo..0, y mapeado por
+   (out-lo)/(0-lo). P/ thresholds normais (>= -60) o grafico NAO muda
+   (lo = -60); p/ WILL B1 (thr -68.91) lo = -88.91 e o joelho aparece.
+   A saida nunca sai do painel: o teto da lei (thr+head-compEff) e sempre
+   >= thr > lo. A linha 1:1 e a grade continuam validas (a grade nao tem
+   rotulos). Nenhum comentario // adicionado na linha 192 (ver R13).
+5. ARMADILHA NO LOAD (Project.hpp:73,75) — encontrada na auditoria, nao
+   estava no pedido original: finite() e um VALIDADOR (throw se fora do
+   range), nao um clamp. b.gain era finite(...,-80,24) e o valor do ponto
+   de automacao finite(...,-80,20000). Com o range do editor em -120, um
+   threshold de -100 salvo abriria o projeto com "Invalid parameter" e o
+   projeto NAO abriria. -> b.gain (-120,24); valor do ponto (-120,20000).
+   Sem isso o fix do editor quebraria o save/load. Sem mudanca de formato
+   (ainda v17): arquivos antigos carregam igual (valores dentro do range
+   antigo estao contidos no novo).
+
+## Verificado e OK (sem clamp)
+
+- factoryInsert() (FactoryPresets.hpp:6): copia os valores crus, sem clamp —
+  o WILL -68.91 sempre chegou ao DSP. O problema era so editor/automacao.
+- Lei do DSP (Engine.hpp, caso Multiband): thr[] = bands[].gain direto, sem
+  clamp. O DSP ja processava -68.91 corretamente desde a R13.
+- Save de projeto/track preset: put(float) cru, sem clamp; track presets
+  usam a mesma serializacao (Project.hpp), cobertos pelo item 5.
+- paintValueBoxes(): mostra k.getValue() — correto com o range estendido.
+- "Reset selected band": restaura defaults do makeInsert (-18 dB), sem clamp.
+
+## Novo range: -120..0 dB (justificativa)
+
+- E o range do proprio AUMultibandCompressor da Apple (o threshold do AU vai
+  ate -120 dB; o preset de fabrica "Fast and Smooth" chega a -85 dB).
+- O arquivo WILL.aupreset do Ricardo contem valores sentinela -120 (ids
+  6000-12000, R13), confirmando que -120 e um valor valido no dominio do AU.
+- O knob mantem step 0.1 dB e o range 0 dB no topo. Outros thresholds nao
+  mudaram (Compressor/DeEsser -60, Gate -80).
+
+## Mudancas
+
+- Main.cpp:182 params() Multiband Threshold -60 -> -120.
+- Main.cpp:192 curva de transferencia: eixo adaptativo (acima).
+- Main.cpp:789 autoRange() Multiband threshold {-24,0} -> {-120,0}.
+- Main.cpp: About + getApplicationVersion 0.3.25 -> 0.3.26.
+- Engine.hpp:328 applyAutomation() clamp do Multiband -60 -> -120.
+- Project.hpp:73,75 finite() -80 -> -120 (b.gain e valor de ponto de automacao).
+- tests/multiband.cpp: novo teste (k) — lane de automacao (target 53 =
+  slot 0, banda 0, threshold) com -68.91 sobrevive; -120 permitido;
+  roundtrip v17 com threshold -100 (banda + automacao) sobrevive.
+- CMakeLists.txt: VERSION 0.3.25 -> 0.3.26.
+- Backups: *.r14.orig (Main.cpp, Engine.hpp, Project.hpp, multiband.cpp,
+  CMakeLists.txt). Sem mudanca de formato de projeto (v17).
+
+## Testes — 38/38 PASSAM
+
+Build novo /tmp/ash45-core16, -DASH_CORE_ONLY=ON, ctest 5.48 s, 100% pass.
+Inclui o novo teste (k) do multiband (automacao -68.91 sobrevive, -120
+permitido, roundtrip -100 OK) e todos os testes anteriores (WILL exato (h),
+roundtrip v17 (i), migracao v16->v17 (j), lei nao limitada (c/c2), etc.).
+O params() do editor (JUCE, Main.cpp) nao e coberto pelos core tests
+(nao entra no build -DASH_CORE_ONLY=ON): a superficie testavel equivalente
+e o clamp do applyAutomation(), coberto pelo teste (k). O range do knob foi
+verificado por inspecao (params() -> setRange no construtor do FXEditor).
+
+## Build macOS (.app) — RECONSTRUIDO E VERIFICADO
+
+Toolchain osxcross (~/workspace/daw/macos-cross/), build dir existente
+~/workspace/daw/macos-cross/build-mac/, Release.
+ATENCAO (armadilha nova desta rodada): o rebuild via `cmake --build` puro
+FALHOU no re-configure ("CMAKE_C_COMPILER not set") porque o toolchain
+le OSXCROSS_C_COMPILER/OSXCROSS_CXX_COMPILER do ambiente e eles nao estavam
+exportados. Re-configure correto: via o dispatcher
+osxcross/target/bin/x86_64-apple-darwin20.4-cmake (que seta
+OSXCROSS_C_COMPILER=clang, OSXCROSS_CXX_COMPILER=clang++ e avalia o
+osxcross-conf), com -DCMAKE_TOOLCHAIN_FILE=<macos-cross>/toolchain.cmake.
+Depois disso o build passou (exit 0). Rebuild futuro: usar o dispatcher
+p/ o configure, ou exportar OSXCROSS_C_COMPILER=clang e
+OSXCROSS_CXX_COMPILER=clang++ junto com as outras OSXCROSS_* antes do build.
+Build OK (exit 0). Verificado:
+  - Mach-O 64-bit x86_64 executable, 14.266.072 bytes
+  - LC_VERSION_MIN_MACOSX 10.13, sdk 11.3
+  - AudioUnit.framework linkado (dylibs-used) + 50 simbolos
+    AudioUnitPluginFormat (llvm-objdump --syms; o wrapper
+    x86_64-apple-darwin20.4-llvm-objdump NAO existe — usar o
+    /usr/bin/llvm-objdump do sistema; o wrapper -otool tambem falha
+    por falta de llvm-otool)
+  - strings "Ash Multiband" (2x) e "WILL (Lil Peep Vocals)" (1x)
+  - Info.plist CFBundleShortVersionString/CFBundleVersion 0.3.26
+  - bundle id com.ashstudio45.ash45
+  - bit executavel setado (-rwxrwx---)
+  - binario dentro do zip byte-identico ao build
+    (md5 233c1ee180b33f1997044615d04ad511)
+
+## Achados fora do escopo (nao mexidos)
+
+- autoRange() Headroom do Multiband (j==2) retorna {1,12}, mas o range do
+  parametro e 0..40 — errado, igual ao threshold antes desta rodada.
+- autoRange() caminho generico p/ Post-Gain do Multiband (k==4) retorna
+  params()[4] = Crossover {80,16000} em vez de {-24,24}.
+- O menu de automacao do insert (Main.cpp:801) rotula o parametro 2002
+  do Multiband como "Ratio" — na verdade e Headroom (j==2).
+- Nenhum dos tres afeta o threshold; ficam p/ uma rodada futura.
+
+## Limites honestos
+
+- Binario macOS NUNCA executado aqui (nao roda no Linux) — o Ricardo testa
+  no Hackintosh. O knob em -68.9 e a curva com o joelho visivel precisam da
+  confirmacao visual dele.
+- Build GUI Windows NAO validado no MSVC.
+- A lei exata do AU continua sobredeterminada (codigo fechado) — o teste A/B
+  de ouvido (AU WILL vs nativo WILL na mesma voz) continua sendo o check
+  decisivo (R13).

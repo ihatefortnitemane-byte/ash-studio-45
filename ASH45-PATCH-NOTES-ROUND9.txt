@@ -1,0 +1,49 @@
+v0.3.21: Suporte a plugins AU (Audio Units) no macOS.
+- JUCE_PLUGINHOST_AU=1 (só no macOS, via if(APPLE) no CMakeLists.txt). O padrão
+  do JUCE 8 vendado é 0, por isso nenhum AU aparecia antes. Com o macro,
+  addDefaultFormats() registra AudioUnitPluginFormat (nome "AudioUnit").
+- O scan (PluginScanner.hpp) agora aceita o formato "AudioUnit" (novo helper
+  ash_scan::isHostedFormat, usado também nos catálogos de ExternalHost.hpp).
+  AU não usa pastas: o JUCE enumera o registro de componentes do sistema em
+  searchPathsForPlugins() (getDefaultLocationsToSearch() é vazio para AU), então
+  nenhum caminho novo foi necessário. O scan continua isolado no processo
+  filho (--ash-scan-one); AUv3 é excluído (como no JUCE), e só AUs AUv2 são
+  listados. O título do Plugin Manager vira "VST2 / VST3 / AU" no Mac.
+- Menus: "AU Instruments" (em Load instrument...) e "AU Effects (N)" (em
+  Insert Effects) ao lado dos de VST3/VST2, só no macOS (#if JUCE_MAC).
+  Rótulos "VST" genéricos viraram "instrument"/"external effects"/"Plugin"/"EXT".
+- Carregar/salvar AU usa o caminho genérico que já existia: PluginDescription
+  via createXml/loadFromXml + createPluginInstance do manager + estado via
+  getStateInformation/setStateInformation. Nenhuma mudança em VST3/VST2.
+- Versão 0.3.20 -> 0.3.21 (CMakeLists.txt, About, getApplicationVersion).
+- Verificação: 37/37 core tests passam; g++ -fsyntax-only em Main.cpp OK;
+  .app macOS recompilado com osxcross (x86_64, mínimo 10.13, referencia o
+  framework AudioUnit). Hospedagem AU NUNCA executada aqui (binário macOS não
+  roda no Linux) — o Ricardo precisa testar no Hackintosh High Sierra com um
+  plugin AU real.
+
+NOTAS DO BUILD osxcross (v0.3.21, 2026-12-05):
+- O módulo juce_audio_processors do JUCE 8 NÃO linka AudioUnit sozinho
+  (OSXFrameworks: só CoreAudio/CoreMIDI/AudioToolbox). Por isso o
+  CMakeLists.txt ganhou, no bloco if(APPLE), um
+  target_link_libraries(ASH45 PRIVATE "-framework AudioUnit") — necessário
+  tanto no osxcross quanto no build do Xcode (CI). Sem ele o link falha com
+  símbolos AU indefinidos.
+- O link via osxcross falhava com "undefined symbol: __cpu_model /
+  __cpu_indicator_init" (vêm do Shine, kernels_x86.c, via
+  __builtin_cpu_supports("avx2")). O toolchain osxcross não linka
+  compiler-rt automaticamente. RESOLVIDO passando, só na configuração do
+  build-mac (fora do código-fonte, não afeta o CI/Xcode, que linka
+  compiler-rt sozinho):
+  -DCMAKE_EXE_LINKER_FLAGS="<osxcross>/build/compiler-rt/compiler-rt/
+  build_x86_64/lib/builtins/libclang_rt.builtins_x86_64_osx.a"
+  Rebuild futuro: repetir esse -D no configure do osxcross.
+- ACHADO FORA DO ESCOPO: o job macOS do CI (.github/workflows/build.yml)
+  compila TODOS os targets com CMAKE_OSX_DEPLOYMENT_TARGET=10.13, mas
+  tests/extended.cpp, tests/workflow.cpp e tests/selection.cpp usam
+  std::filesystem, indisponível abaixo do macOS 10.15 — o job falharia no
+  build dos testes mesmo com runner disponível. Não mexido aqui (tarefa
+  pediu para não tocar no workflow).
+- Link final confirmado: AudioUnit.framework listado em
+  llvm-objdump --macho --dylibs-used; símbolos AudioUnitPluginFormat
+  presentes no binário; strings "AU Instruments"/"AU Effects (" no binário.

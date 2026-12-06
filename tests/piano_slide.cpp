@@ -3,9 +3,9 @@
 // save/load (project format v16; v15 and older load with slide=false).
 #include "Engine.hpp"
 #include "Project.hpp"
+#include "TestTemp.hpp"
 #include <cmath>
 #include <cstdlib>
-#include <filesystem>
 #include <iostream>
 #include <vector>
 static void check(bool b,const char* m){if(!b){std::cerr<<m<<"\n";std::exit(1);}}
@@ -67,14 +67,14 @@ int main(){
   pat.notes.push_back(MidiNote{0.0,1.0,69,100,false});
   pat.notes.push_back(MidiNote{1.0,1.0,81,100,true});
   p.midiPatterns.push_back(pat);
-  auto path=(std::filesystem::temp_directory_path()/"ash45-slide-v16.ash45n").string();
-  saveProject(path,p); auto q=loadProject(path); std::filesystem::remove(path);
+  auto path=ash_test::tmpFile("ash45-slide-v16.ash45n");
+  saveProject(path,p); auto q=loadProject(path); ash_test::removeFile(path);
   check(q.midiPatterns.size()==1&&q.midiPatterns[0].notes.size()==2,"v16 round-trip keeps notes");
   check(!q.midiPatterns[0].notes[0].slide&&q.midiPatterns[0].notes[1].slide,"slide flag survives save/load");
  }
  // Old project files load with slide=false.
  {
-  auto q=loadProject((std::filesystem::path(__FILE__).parent_path()/"fixtures"/"old_v13.ash45n").string());
+  auto q=loadProject(ash_test::sourceFile(__FILE__,"fixtures/old_v13.ash45n"));
   for(const auto& pat:q.midiPatterns) for(const auto& n:pat.notes) check(!n.slide,"v13 project loads with slide=false");
  }
  std::cout<<"Piano Roll slide (glide + v16 persistence) passed\n";
